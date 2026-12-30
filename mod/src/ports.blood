@@ -17,7 +17,7 @@ priv fn port_page(req: marrow.PortIoRequest, station: Station) needs { marrow.Wo
 }
 
 pub fn transfer_port(mut st: Station, req: marrow.PortIoRequest) -> u32
-    needs { marrow.WorldRead, marrow.Data } {
+    needs { marrow.WorldRead, marrow.Data, marrow.Save } {
     if req.domain != marrow.PORT_DOMAIN_ITEM || req.amount <= 0 || req.resource_hash == 0
         || req.meta_id == marrow.META_ID_INVALID { return 0 }
     let target = req.slot_start.to_u64()

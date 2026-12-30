@@ -1,0 +1,70 @@
+namespace culinaryconstruct
+
+test "portion control keeps original rounding and never writes an oversized result" {
+    let loaf = Ingredient { stack: sample(1,1), role: .BaseBread, hunger: 5, saturation: 6.0 }
+    let apple = Ingredient { stack: sample(2,1), role: .Food, hunger: 4, saturation: 2.4 }
+    let cake = Ingredient { stack: sample(3,1), role: .Food, hunger: 14, saturation: 5.6 }
+    let e = absent()
+    let parts = [loaf, apple, e, e, e, e]
+    assert fits(.BaseBread, 0) && !fits(.BaseBread, 1)
+    assert compose_portions([loaf, loaf, e, e, e, e], 4) is .None
+    assert compose_portions(parts, 0) is .None
+    assert compose_portions(parts, 101) is .None
+    let .Some(mini) = compose_portions(parts, 4) else { assert false; return }
+    assert mini.sandwich && mini.count == 3 && mini.hunger == 3
+    assert saturation_text(mini.saturation) == "3.6"
+    let .Some(tray) = compose_portions([loaf,cake,cake,cake,cake,cake], 1) else { assert false; return }
+    assert tray.count == 64 && tray.hunger == 1 && saturation_text(tray.saturation) == ".3"
+    assert saturation_text(5.976) == "6.0"
+    assert saturation_text(7.52) == "7.5"
+    assert saturation_text(14.35) == "14.4"
+    assert saturation_text(-1.0) == "?"
+}
+
+test "server configuration checks identifiers and resolved tags, including entries beyond 128" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let ids = [0u64; 300]
+    let i = 0u64
+    while i < ids.len() { ids[i] = i + 1; i += 1 }
+    marrow.sim_set_resolved_tag(sim, marrow.TAG_KIND_ITEM, "example:excluded", ids)
+    provide { marrow.SimHost(sim) } {
+        let initial = kitchen_rules()
+        assert initial.per_sandwich == 10 && initial.max_hunger == -1 && initial.max_modifier == -1.0
+        assert initial.excluded.len() == 0
+        let _ = marrow.cfg_load(settings_schema())
+        assert !marrow.cfg_bool("showNutritionInfo", true)
+        marrow.Save.cfg_set("maxFoodPerSandwich", "4")
+        marrow.Save.cfg_set("maxIngredientFood", "6")
+        marrow.Save.cfg_set("maxIngredientSaturation", "0.6")
+        marrow.Save.cfg_set("showNutritionInfo", "true")
+        marrow.Save.cfg_set("ingredientBlacklist", "minecraft:potato,  #example:excluded, minecraft:milk_bucket")
+        let rules = kitchen_rules()
+        assert rules.per_sandwich == 4 && rules.max_hunger == 6 && rules.max_modifier == 0.6f32
+        assert marrow.cfg_bool("showNutritionInfo", false)
+        let p = Ingredient { stack: sample(key("minecraft:carrot"),1), role: .Food, hunger: 3, saturation: 3.6 }
+        assert allows_filling(rules, p)
+        p.stack.id = 301
+        assert allows_filling(rules,p)
+        p.stack.id = 300
+        assert !allows_filling(rules,p)
+        p.stack.id = 1
+        assert !allows_filling(rules,p)
+        p.stack.id = key("minecraft:potato")
+        assert !allows_filling(rules,p)
+        p.stack.id = key("minecraft:milk_bucket")
+        assert !allows_filling(rules,p)
+        p.stack.id = key("minecraft:carrot")
+        p.saturation = 3.61
+        assert !allows_filling(rules,p)
+        p.hunger = 6
+        assert allows_filling(rules,p)
+        p.hunger = 7
+        assert !allows_filling(rules,p)
+        marrow.Save.cfg_set("maxFoodPerSandwich", "0")
+        marrow.Save.cfg_set("maxIngredientFood", "x")
+        marrow.Save.cfg_set("maxIngredientSaturation", "103")
+        let clamped = kitchen_rules()
+        assert clamped.per_sandwich == 1 && clamped.max_hunger == -1 && clamped.max_modifier == 100.0
+    }
+}

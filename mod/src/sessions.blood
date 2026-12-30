@@ -66,7 +66,7 @@ priv fn close_view(v: Viewer) needs { marrow.Core, marrow.WorldRead, marrow.Worl
 }
 
 priv fn display(v: Viewer, st: Station, cursor: Stack, reason: u8) -> bool
-    needs { marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    needs { marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let grid = new_grid()
     let i = 0u64
     while i < INPUTS {
@@ -88,7 +88,7 @@ priv fn carried(pid: u32) -> Stack needs { marrow.WorldRead } {
 // Each viewer owns a private draft name. Only the six ingredients and
 // revision are shared. A hopper mutation takes the same notification path.
 priv fn refresh(mut hub: Hub, p: Position, st: Station, skip: u32)
-    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let i = hub.viewers.len()
     while i > 0 {
         i -= 1
@@ -103,7 +103,7 @@ priv fn refresh(mut hub: Hub, p: Position, st: Station, skip: u32)
 }
 
 pub fn port_changed(p: Position, st: Station)
-    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let .Ready { lease } = marrow.state_try_claim_server<Hub>() else { return }
     defer marrow.state_release(move lease)
     refresh(mut lease.value, p, st, 0)

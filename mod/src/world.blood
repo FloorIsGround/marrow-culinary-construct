@@ -51,6 +51,7 @@ pub fn on_block_place() -> bool needs { marrow.Core, marrow.WorldWrite, marrow.S
 
 pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
     reset_sessions()
+    let _ = marrow.cfg_load(settings_schema())
     let i = 0u64
     while i < PARTITIONS {
         if directory(location(0, i.to_i32(), 0, 0)) is .Some(list) {

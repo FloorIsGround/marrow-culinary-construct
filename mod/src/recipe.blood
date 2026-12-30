@@ -69,16 +69,17 @@ priv fn vessel_patch(base: Stack) -> Option<nbt.NbtDoc> needs { marrow.WorldRead
 }
 
 pub fn offer(slots: [Stack], label: str) -> Offer
-    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let candidate = no_offer()
     if full_recipe_size(slots) == 0 || !valid_label(label) { return candidate }
+    let rules = kitchen_rules()
     let parts = [absent(); 6]
     let i = 0u64
     while i < INPUTS {
-        parts[i] = ingredient(slots[i])
+        parts[i] = ingredient(slots[i], rules)
         i += 1
     }
-    let .Some(meal) = compose(parts) else { return candidate }
+    let .Some(meal) = compose_portions(parts, rules.per_sandwich) else { return candidate }
     let doc = nbt.NbtDoc.new()
     let decoration = nbt.NO_NODE
     if !meal.sandwich && slots[0].meta != 0 {

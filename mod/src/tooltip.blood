@@ -9,7 +9,16 @@ priv fn tooltip_value(doc: nbt.NbtDoc, node: u32) -> str {
     name
 }
 
-pub fn on_item_tooltip() needs { marrow.Ui, marrow.WorldRead } {
+pub fn saturation_text(points: f32) -> str {
+    if !(points >= 0.0 && points <= 1000000.0) { return "?" }
+    let ticks = (points * 10.0f32 + 0.5f32).to_u32()
+    let whole = ticks / 10
+    let fraction = ticks % 10
+    if whole == 0 { return ".${fraction}" }
+    "${whole}.${fraction}"
+}
+
+pub fn on_item_tooltip() needs { marrow.Ui, marrow.WorldRead, marrow.Save } {
     let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
     if ctx.kind != marrow.TOOLTIP_KIND_LINES || !is_meal(ctx.item_hash) || ctx.meta_id == 0
         || (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0 { return }
@@ -40,5 +49,12 @@ pub fn on_item_tooltip() needs { marrow.Ui, marrow.WorldRead } {
             let _ = marrow.Ui.tooltip_add_line(tooltip_value(doc, entry), gray, 0)
         }
         i += 1
+    }
+    if marrow.cfg_bool("showNutritionInfo", false) {
+        let .Some(food) = marrow.WorldRead.item_food(ctx.item_hash, ctx.meta_id) else { return }
+        let _ = marrow.Ui.tooltip_add_line(" ", gray, 0)
+        let _ = marrow.Ui.tooltip_add_line("Nutrition: ${food.nutrition}", 0xFF5555FF, 0)
+        let points = saturation_text(food.saturation)
+        let _ = marrow.Ui.tooltip_add_line("Saturation: ${points}", 0xFFFF55FF, 0)
     }
 }

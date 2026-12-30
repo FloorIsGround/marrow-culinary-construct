@@ -17,18 +17,6 @@ pub fn stack_limit(stack: Stack) -> u32 needs { marrow.WorldRead } {
     0
 }
 
-priv fn tagged(id: u64, tag: str) -> bool needs { marrow.Data } {
-    let items = [0u64; 128]
-    let size = marrow.Data.resolved_tag_entries(marrow.TAG_KIND_ITEM, key(tag), mut items)
-    if size <= 0 { return false }
-    let i = 0u64
-    while i < std.num.min(size.to_u64(), items.len()) {
-        if items[i] == id { return true }
-        i += 1
-    }
-    false
-}
-
 // Some current fish buckets report food values for their contents. They
 // are live animals in containers and were refused by the station in 5.2.1.
 pub fn animal_bucket(id: u64) -> bool {
@@ -37,7 +25,7 @@ pub fn animal_bucket(id: u64) -> bool {
         || id == key("minecraft:tadpole_bucket") || id == key("minecraft:axolotl_bucket")
 }
 
-pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
+priv fn intrinsic_role(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
     if !s.valid() { return .Rejected }
     if s.count == 0 { return .Empty }
     if is_meal(s.id) || animal_bucket(s.id) { return .Rejected }
@@ -68,19 +56,24 @@ pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
         return .Liquid
     }
     if s.id == key("minecraft:cake") { return .Food }
-    if tagged(s.id, "culinaryconstruct:bowls") { return .Bowl }
+    if in_tag(s.id, "culinaryconstruct:bowls", false) { return .Bowl }
     if marrow.WorldRead.item_food(s.id, s.meta) is .Some(food) {
         if (food.flags & marrow.FOOD_FLAG_HAS_FOOD) != 0
             && (food.flags & marrow.FOOD_FLAG_EFFECTS_TRUNCATED) == 0 {
-            if s.id == key("minecraft:bread") || tagged(s.id, "culinaryconstruct:breads") { return .Bread }
+            if s.id == key("minecraft:bread") || in_tag(s.id, "culinaryconstruct:breads", false) { return .Bread }
             return .Food
         }
     }
     .Rejected
 }
 
-pub fn ingredient(s: Stack) -> Ingredient needs { marrow.WorldRead, marrow.Data } {
-    let role = role_of(s)
+pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data, marrow.Save } {
+    if s.count == 0 { return .Empty }
+    ingredient(s, kitchen_rules()).role
+}
+
+pub fn ingredient(s: Stack, rules: KitchenRules) -> Ingredient needs { marrow.WorldRead, marrow.Data } {
+    let role = intrinsic_role(s)
     let part = Ingredient { stack: s, role: role, hunger: 0, saturation: 0.0 }
     if role is .Bread | .Food {
         if s.id == key("minecraft:cake") {
@@ -92,6 +85,11 @@ pub fn ingredient(s: Stack) -> Ingredient needs { marrow.WorldRead, marrow.Data 
                 part.saturation = food.saturation
             } else { part.role = .Rejected }
         }
+    }
+    // Limits and exclusions govern the filling row. Bread and bowls
+    // still work in the base slot even when excluded from the row.
+    if fits(part.role, 1) && !allows_filling(rules, part) {
+        part.role = if role == .Bread { Role.BaseBread } else { Role.Rejected }
     }
     part
 }

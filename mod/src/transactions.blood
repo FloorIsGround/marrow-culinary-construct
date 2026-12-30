@@ -18,7 +18,7 @@ pub fn read_inventory(pid: u32, st: Station) -> Grid needs { marrow.WorldRead } 
 // If a filling runs out before the bread, the next serving can be a
 // different recipe. Rebuild the offer at most once per active filling.
 pub fn buy(mut grid: Grid, g: Gesture, label: str) -> bool
-    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
     let purchased = 0u32
     let groups = 0u32
     while groups < 5 {

@@ -31,11 +31,11 @@ pub fn Stack.valid(s: Stack) -> bool {
 }
 
 @derive(Copy, Eq)
-pub enum Role { Empty, Bread, Bowl, Food, Liquid, Rejected }
+pub enum Role { Empty, Bread, BaseBread, Bowl, Food, Liquid, Rejected }
 
 /// A liquid can wait in a slot while the player switches the base.
 pub fn fits(role: Role, index: u64) -> bool {
-    if index == 0 { return role is .Bread | .Bowl }
+    if index == 0 { return role is .Bread | .BaseBread | .Bowl }
     index < INPUTS && (role is .Bread | .Food | .Liquid)
 }
 
@@ -99,8 +99,14 @@ pub fn full_recipe_size(slots: [Stack]) -> u32 {
 /// size. A zero-food liquid alone never creates a meal.
 @budget(max_heap_allocs: 0)
 pub fn compose(parts: [Ingredient]) -> Option<Meal> {
+    compose_portions(parts, 10)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn compose_portions(parts: [Ingredient], per_sandwich: u32) -> Option<Meal> {
+    if per_sandwich == 0 || per_sandwich > 100 { return .None }
     if parts.len() != INPUTS || !fits(parts[0].role, 0) { return .None }
-    let sandwich = parts[0].role == .Bread
+    let sandwich = parts[0].role is .Bread | .BaseBread
     let stew = false
     let total = 0u32
     let points = 0.0f32
@@ -141,13 +147,15 @@ pub fn compose(parts: [Ingredient]) -> Option<Meal> {
         i += 1
     }
     if fillings == 0 || total == 0 { return .None }
-    let count = if sandwich { (total + 9) / 10 } else { 1u32 }
-    if count > 64 { return .None }
+    let count = if sandwich { (total + per_sandwich - 1) / per_sandwich } else { 1u32 }
+    // The preview is one stack. A low configured limit can produce
+    // more theoretical portions than fit. Retain their serving size.
+    if sandwich && total > 640 && count > 64 { return .None }
     let hunger = (total + count - 1) / count
     let grade = quality(variety, fillings)
     let factor = (4 + 3 * grade).to_f32() / 10.0f32
     .Some(Meal {
-        sandwich: sandwich, stew: stew, grade: grade, count: count, hunger: hunger,
+        sandwich: sandwich, stew: stew, grade: grade, count: std.num.min(count, 64u32), hunger: hunger,
         saturation: points / total.to_f32() * hunger.to_f32() * factor,
     })
 }

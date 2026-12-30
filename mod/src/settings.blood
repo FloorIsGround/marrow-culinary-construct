@@ -1,0 +1,75 @@
+namespace culinaryconstruct
+
+pub struct KitchenRules {
+    pub per_sandwich: u32
+    pub max_hunger: i32
+    pub max_modifier: f32
+    pub excluded: Vec<str>
+}
+
+pub fn settings_schema() -> content.CfgSchema {
+    let schema = content.CfgSchema.for_mod("culinary-construct")
+    schema.add(content.CfgField.int("maxFoodPerSandwich", 1, 100, 10).server())
+    schema.add(content.CfgField.int("maxIngredientFood", -1, 100, -1).server())
+    schema.add(content.CfgField.float("maxIngredientSaturation", -1.0, 100.0, -1.0).server())
+    schema.add(content.CfgField.text("ingredientBlacklist", "").server())
+    schema.add(content.CfgField.flag("showNutritionInfo", false).server())
+    schema
+}
+
+// Read once for a whole preview. Do not depend on config reload events,
+// file access, the client's preferences or a cached recipe.
+pub fn kitchen_rules() -> KitchenRules needs { marrow.Save } {
+    let schema = settings_schema()
+    let store = marrow.cfg_load_ex(schema, false, false)
+    let list = store.get_str(schema, "ingredientBlacklist") ?? ""
+    KitchenRules {
+        per_sandwich: (store.get_int(schema, "maxFoodPerSandwich") ?? 10i64).to_u32(),
+        max_hunger: (store.get_int(schema, "maxIngredientFood") ?? -1i64).to_i32(),
+        max_modifier: (store.get_float(schema, "maxIngredientSaturation") ?? -1.0f64).to_f32(),
+        excluded: if list.is_empty() { Vec.new<str>() } else { list.split(",") },
+    }
+}
+
+priv fn contains(items: [u64], id: u64) -> bool {
+    let low = 0u64
+    let high = items.len()
+    while low < high {
+        let mid = low + (high - low) / 2
+        if items[mid] == id { return true }
+        if items[mid] < id { low = mid + 1 } else { high = mid }
+    }
+    false
+}
+
+// Consult the resolved item tag after datapack replacement. Never silently
+// lose the tail of a large tag, or match a block tag with the same name.
+pub fn in_tag(id: u64, tag: str, unavailable: bool) -> bool needs { marrow.Data } {
+    let items = [0u64; 128]
+    let size = marrow.Data.resolved_tag_entries(marrow.TAG_KIND_ITEM, key(tag), mut items)
+    if size < 0 || size > 65536 { return unavailable }
+    if size.to_u64() <= items.len() { return contains(items[0..size.to_u64()], id) }
+    let entries = Vec.filled<u64>(size.to_u64(), 0)
+    let read = marrow.Data.resolved_tag_entries(marrow.TAG_KIND_ITEM, key(tag), mut entries.view_of_mut())
+    if read != size { return unavailable }
+    contains(entries.view_of(), id)
+}
+
+pub fn allows_filling(rules: KitchenRules, part: Ingredient) -> bool needs { marrow.Data } {
+    if rules.max_hunger >= 0 && part.hunger > rules.max_hunger { return false }
+    // The setting is a saturation modifier. The modern item carries
+    // saturation points, equal to twice the hunger times that modifier.
+    if rules.max_modifier > -1.0 && part.hunger > 0
+        && part.saturation > part.hunger.to_f32() * 2.0f32 * rules.max_modifier + 0.000001f32 {
+        return false
+    }
+    for raw in rules.excluded.view_of() {
+        let name = raw.trim()
+        let bytes: [u8] = name
+        if bytes.len() > 1 && bytes[0] == '#' {
+            let tag = std.text.from_utf8_lossy(bytes[1..bytes.len()])
+            if in_tag(part.stack.id, tag, true) { return false }
+        } else if !name.is_empty() && key(name) == part.stack.id { return false }
+    }
+    true
+}
