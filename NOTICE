@@ -1,4 +1,11 @@
-Culinary Construct for Marrow
+Culinary Construct for Marrow 0.1.1
+SPDX-License-Identifier: MIT AND LGPL-3.0-or-later
+
+Split Licensing:
+- Clean-room Blood implementation, models, recipes, tests and docs: MIT (LICENSE-MIT).
+- 21 unmodified upstream PNG textures (assets/culinaryconstruct/textures/):
+  LGPL-3.0-or-later (LICENSE-UPSTREAM, COPYING.LESSER.txt, COPYING).
+
 Unofficial community port. No affiliation with Illusive Soulworks, Mojang
 or Microsoft.
 

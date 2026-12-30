@@ -1,20 +1,22 @@
-Culinary Construct for Marrow (unofficial)
-SPDX-License-Identifier: LGPL-3.0-or-later
+Culinary Construct for Marrow — Split License Overview
+SPDX-License-Identifier: MIT AND LGPL-3.0-or-later
 
-Copyright (C) 2026 FloorIsGround and contributors
-Original gameplay artwork Copyright (C) 2018-2022 Illusive Soulworks
+This distribution combines an independent clean-room Blood implementation with
+unmodified upstream artwork:
 
-This program is free software. You can redistribute it and/or modify it
-under the terms of the GNU Lesser General Public License as published by
-the Free Software Foundation, either version 3 of the License, or (at
-your option) any later version.
+1. Original clean-room code and port files (MIT):
+   All Blood source files (mod/lib.blood, mod/src/, mod/tests/), data/model/
+   recipe/tag definitions authored for this port, build/test scripts, release
+   tooling, and documentation are licensed under the MIT License.
+   See LICENSE-MIT for the complete MIT License text.
 
-This program is distributed in the hope that it will be useful, but
-WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY
-or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public
-License for more details.
+2. Bundled upstream artwork (LGPL-3.0-or-later):
+   The 21 unmodified in-game PNG textures under mod/assets/culinaryconstruct/textures/ by TheIllusiveC4 / Illusive Soulworks remain under the GNU Lesser General
+   Public License, version 3 or later (LGPL-3.0-or-later).
+   See LICENSE-UPSTREAM, COPYING.LESSER.txt (GNU LGPLv3), COPYING (GNU GPLv3),
+   and NOTICE for the complete terms and attribution.
 
-The GNU Lesser General Public License, version 3, is in COPYING.LESSER.txt.
-Its incorporated GNU General Public License, version 3, is in COPYING.
-See also <https://www.gnu.org/licenses/>. Keep LICENSE-UPSTREAM and NOTICE
-with copies of this distribution.
+3. Combined distribution:
+   When redistributing the combined package containing both the clean-room
+   Blood implementation and the bundled upstream textures, comply with both
+   MIT and LGPL-3.0-or-later (SPDX: MIT AND LGPL-3.0-or-later).

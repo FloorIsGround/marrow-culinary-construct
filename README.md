@@ -83,6 +83,6 @@ To try the mod alone, point a Marrow instance’s `-Dmarrow.clot=` JVM option at
 
 ## Credits and license
 
-Original mod and artwork by **TheIllusiveC4 / Illusive Soulworks**. This independent port uses the 21 original in-game textures under [LGPL-3.0-or-later](LICENSE). Read the [original notice](LICENSE-UPSTREAM), [distribution notice](NOTICE), [GNU LGPL v3](COPYING.LESSER.txt) and [GNU GPL v3](COPYING). The [source and artwork record](docs/provenance.md) identifies each reused file.
+Original mod and artwork by **TheIllusiveC4 / Illusive Soulworks**. This independent port licenses its clean-room Blood code under [MIT](LICENSE-MIT) and bundles the 21 original in-game textures under [LGPL-3.0-or-later](COPYING.LESSER.txt) (`MIT AND LGPL-3.0-or-later`). Read the [license overview](LICENSE), [original notice](LICENSE-UPSTREAM), [distribution notice](NOTICE), [GNU LGPL v3](COPYING.LESSER.txt) and [GNU GPL v3](COPYING). The [source and artwork record](docs/provenance.md) identifies each reused file.
 
 This unofficial project is unaffiliated with Illusive Soulworks, Mojang or Microsoft.

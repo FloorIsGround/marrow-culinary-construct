@@ -1,9 +1,9 @@
 Mod {
     id: "culinary-construct"
     name: "Culinary Construct (Unofficial)"
-    version: "0.1.0"
+    version: "0.1.1"
     description: "Layer your own sandwiches and mix bowls of food or stew at the Culinary Station. An independent Marrow port of Culinary Construct by Illusive Soulworks."
-    license: "LGPL-3.0-or-later"
+    license: "MIT AND LGPL-3.0-or-later"
     repo: "https://github.com/FloorIsGround/marrow-culinary-construct"
     authors: ["FloorIsGround and contributors"]
     contributors: [
