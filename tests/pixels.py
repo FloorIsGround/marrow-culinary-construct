@@ -111,15 +111,19 @@ def main():
     else:
         get = pixels(args.captures, "chowder", args.scale, args.size)
         panel(get, True, False)
-        layers = [
-            ("liquid_base", 0x33EBFF),
-            ("liquid_overflow", 0x33EBFF),
-            ("layer0", 0x98613D),
-            ("layer1", 0xDC7900),
-            ("layer2", 0xA11F12),
-            ("layer3", 0xF55100),
+        # Three dry bowls, milk stew and the potion chowder in the output.
+        dishes = [
+            (None, [0xFF8319]),
+            (None, [0xEB0A00, 0xFA1F0F]),
+            (None, [0xDC7900, 0xF55100, 0x914D29]),
+            (0xFFFFFF, [0xF55100, 0xDC7900, 0xA11F12]),
+            (0x33EBFF, [0x98613D, 0xDC7900, 0xA11F12, 0xF55100]),
         ]
-        icon(get, (152, 44), "food_bowl", layers, counted=False)
+        for j, (liquid, solids) in enumerate(dishes):
+            origin = (8 + 18 * (5 + j), 115) if j < 4 else (152, 44)
+            layers = [] if liquid is None else [("liquid_base", liquid), ("liquid_overflow", liquid)]
+            layers.extend((f"layer{i}", color) for i, color in enumerate(solids))
+            icon(get, origin, "food_bowl", layers, counted=False)
         for n in range(1, 6):
             colors = [0xEB0A00, 0x3C1F12, 0xF55100, 0xDC7900, 0xFA1F0F]
             sandwich(get, (8 + 18 * (n - 1), 115), colors[:n])
