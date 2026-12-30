@@ -1,0 +1,140 @@
+namespace culinaryconstruct
+
+@derive(Copy, Eq)
+pub struct Position {
+    pub dim: i32
+    pub x: i32
+    pub y: i32
+    pub z: i32
+}
+
+pub fn location(dim: i32, x: i32, y: i32, z: i32) -> Position {
+    Position { dim: dim, x: x, y: y, z: z }
+}
+
+pub fn Position.chunk(p: Position) -> Position {
+    location(p.dim, p.x >> 4, 0, p.z >> 4)
+}
+
+pub fn position_key(p: Position, domain: u64) -> u64 {
+    let buf = [0u8; 16]
+    wire.put_i32_le(mut buf, 0, p.dim)
+    wire.put_i32_le(mut buf, 4, p.x)
+    wire.put_i32_le(mut buf, 8, p.y)
+    wire.put_i32_le(mut buf, 12, p.z)
+    std.hash.xxh64(buf, domain)
+}
+
+pub fn write_position(mut out: std.bytes.Bytes, p: Position) {
+    out.push_u32_le(p.dim.to_u32())
+    out.push_u32_le(p.x.to_u32())
+    out.push_u32_le(p.y.to_u32())
+    out.push_u32_le(p.z.to_u32())
+}
+
+pub fn read_position(raw: [u8], start: u64) -> Option<Position> {
+    if start > raw.len() || raw.len() - start < 16 { return .None }
+    .Some(location(wire.get_i32_le(raw, start), wire.get_i32_le(raw, start + 4),
+                   wire.get_i32_le(raw, start + 8), wire.get_i32_le(raw, start + 12)))
+}
+
+// Eight bounded stacks, including the result and cursor, fit in a single
+// reliable packet. Never store or send the host's process-local meta ID.
+pub const PATCH_LIMIT: u64 = 12288
+pub const STACK_BYTES: u64 = 16
+pub const STATION_BYTES: u64 = 24 + 6 * (STACK_BYTES + PATCH_LIMIT)
+
+@derive(Copy, Eq)
+pub struct StackSpan {
+    pub stack: Stack
+    pub start: u64
+    pub end: u64
+}
+
+pub fn write_record(mut out: std.bytes.Bytes, s: Stack, patch: [u8]) -> bool {
+    if !s.valid() || patch.len() > PATCH_LIMIT || (s.meta == 0) != (patch.len() == 0) { return false }
+    if patch.len() > 0 && !component.is_valid_canonical_patch(patch) { return false }
+    out.push_u64_le(s.id)
+    out.push_u32_le(s.count)
+    out.push_u32_le(patch.len().to_u32())
+    out.push_bytes(patch)
+    true
+}
+
+pub fn read_record(raw: [u8], at: u64) -> Option<StackSpan> {
+    if at > raw.len() || raw.len() - at < STACK_BYTES { return .None }
+    let s = Stack { id: wire.get_u64_le(raw, at), meta: 0, count: wire.get_u32_le(raw, at + 8) }
+    let size = wire.get_u32_le(raw, at + 12).to_u64()
+    let start = at + STACK_BYTES
+    if !s.valid() || (s.count == 0 && size != 0) || size > PATCH_LIMIT || size > raw.len() - start {
+        return .None
+    }
+    if size > 0 && !component.is_valid_canonical_patch(raw[start..start + size]) { return .None }
+    .Some(StackSpan { stack: s, start: start, end: start + size })
+}
+
+pub fn write_stack(mut out: std.bytes.Bytes, s: Stack, public_copy: bool) -> bool needs { marrow.WorldRead } {
+    if s.meta == 0 { return write_record(mut out, s, []) }
+    let buf = [0u8; 12288]
+    let size = if public_copy { marrow.WorldRead.component_export(s.meta, mut buf) }
+               else { marrow.WorldRead.component_read(s.meta, 0, mut buf) }
+    if size < 1 || size.to_u64() > PATCH_LIMIT { return false }
+    write_record(mut out, s, buf[0..size.to_u64()])
+}
+
+pub fn server_stack(raw: [u8], span: StackSpan) -> Option<Stack> needs { marrow.WorldWrite } {
+    let s = span.stack
+    if span.start != span.end {
+        s.meta = marrow.WorldWrite.component_merge(0, raw[span.start..span.end])
+        if s.meta == 0 || s.meta == marrow.META_ID_INVALID { return .None }
+    }
+    .Some(s)
+}
+
+@derive(Eq)
+pub struct Station {
+    pub revision: u64
+    pub inputs: [Stack; 6]
+}
+
+pub fn new_station() -> Station { Station { revision: 1, inputs: [empty(); 6] } }
+pub fn Station.snapshot(s: Station) -> Station { Station { revision: s.revision, inputs: s.inputs } }
+
+pub fn Station.changed(st: Station, grid: Grid) -> Station {
+    let next = st.snapshot()
+    let i = 0u64
+    while i < INPUTS {
+        next.inputs[i] = grid.cells[i]
+        i += 1
+    }
+    if next != st { next.revision = if st.revision == 0xFFFF_FFFF_FFFF_FFFF { 1u64 } else { st.revision + 1 } }
+    next
+}
+
+pub fn encode_station(p: Position, station: Station) -> Option<Vec<u8>> needs { marrow.WorldRead } {
+    let out = std.bytes.Bytes.new()
+    write_position(mut out, p)
+    out.push_u64_le(station.revision)
+    for stack in station.inputs {
+        if !write_stack(mut out, stack, false) { return .None }
+    }
+    .Some(out.into_vec())
+}
+
+pub fn decode_station(raw: [u8], p: Position) -> Option<Station> needs { marrow.WorldWrite } {
+    if raw.len() < 24 || raw.len() > STATION_BYTES || read_position(raw, 0) != .Some(p) { return .None }
+    let st = new_station()
+    st.revision = wire.get_u64_le(raw, 16)
+    if st.revision == 0 { return .None }
+    let at = 24u64
+    let i = 0u64
+    while i < INPUTS {
+        let .Some(span) = read_record(raw, at) else { return .None }
+        let .Some(s) = server_stack(raw, span) else { return .None }
+        st.inputs[i] = s
+        at = span.end
+        i += 1
+    }
+    if at != raw.len() { return .None }
+    .Some(st)
+}

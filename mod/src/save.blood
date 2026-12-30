@@ -1,0 +1,89 @@
+namespace culinaryconstruct
+
+// One independent record per station. Only placement and removal touch
+// one partition of the location directory. Neither saving nor looking up a station scans a world.
+pub const INDEX_LIMIT: u64 = 16 + 16 * 98304
+pub const INDEX_DOMAIN: u64 = 0x43435F494E444558
+pub const STATION_DOMAIN: u64 = 0x43435F53544F5245
+
+pub fn seal(domain: u64, bytes: [u8]) -> Vec<u8> {
+    save.encode_blob(domain, 1, bytes, false)
+}
+
+pub fn unseal(domain: u64, data: [u8], limit: u64) -> Option<Vec<u8>> {
+    if limit > INDEX_LIMIT || data.len() > limit + save.BLOB_HEADER_BYTES { return .None }
+    let .Ok(frame) = try save.decode_blob(data, limit.to_u32()) else { return .None }
+    if frame.schema_hash != domain || frame.schema_version != 1 || frame.compressed { return .None }
+    .Some(move frame.payload)
+}
+
+// Only a confirmed missing key represents a new station. An unavailable,
+// damaged or future save must never become an empty station on write.
+priv fn fetch(p: Position, domain: u64, limit: u64) -> Option<Vec<u8>> needs { marrow.Save } {
+    let id = position_key(p, domain)
+    let probe = [0u8; 1]
+    let n = marrow.Save.load_blob(id, mut probe)
+    if n == -1 { return .Some(Vec.new<u8>()) }
+    if n <= 0 || n.to_u64() > limit + save.BLOB_HEADER_BYTES { return .None }
+    let bytes = Vec.filled<u8>(n.to_u64(), 0)
+    if marrow.Save.load_blob(id, mut bytes.view_of_mut()) != n { return .None }
+    unseal(domain, bytes.view_of(), limit)
+}
+
+pub fn load_station(p: Position) -> Option<Station> needs { marrow.Save, marrow.WorldWrite } {
+    let .Some(raw) = fetch(p, STATION_DOMAIN, STATION_BYTES) else { return .None }
+    if raw.len() == 0 { return .Some(new_station()) }
+    decode_station(raw.view_of(), p)
+}
+
+pub fn save_station(p: Position, st: Station) -> bool needs { marrow.Save, marrow.WorldRead } {
+    let .Some(raw) = encode_station(p, st) else { return false }
+    let frame = seal(STATION_DOMAIN, raw.view_of())
+    marrow.Save.save_blob(position_key(p, STATION_DOMAIN), frame.view_of())
+}
+
+// Partition by chunk so that loading one area needs just one small lookup.
+// The fixed key space also lets WorldLoad recover spawn and force-loaded
+// stations whose ChunkLoad events came before the world store was ready.
+pub const PARTITIONS: u64 = 64
+pub fn partition(chunk: Position) -> Position {
+    location(0, (position_key(chunk, INDEX_DOMAIN) % PARTITIONS).to_i32(), 0, 0)
+}
+
+pub fn decode_directory(bytes: [u8], bucket: Position) -> Option<Vec<Position>> {
+    let positions = Vec.new<Position>()
+    if bytes.len() == 0 { return .Some(move positions) }
+    if bytes.len() > INDEX_LIMIT || bytes.len() % 16 != 0 || read_position(bytes, 0) != .Some(bucket) {
+        return .None
+    }
+    let i = 16u64
+    while i < bytes.len() {
+        let .Some(p) = read_position(bytes, i) else { return .None }
+        if partition(p.chunk()) != bucket { return .None }
+        positions.push(p)
+        i += 16
+    }
+    .Some(move positions)
+}
+
+pub fn directory(bucket: Position) -> Option<Vec<Position>> needs { marrow.Save } {
+    let .Some(bytes) = fetch(bucket, INDEX_DOMAIN, INDEX_LIMIT) else { return .None }
+    decode_directory(bytes.view_of(), bucket)
+}
+
+pub fn remember(p: Position, present: bool) -> bool needs { marrow.Save } {
+    let bucket = partition(p.chunk())
+    let .Some(list) = directory(bucket) else { return false }
+    let out = std.bytes.Bytes.new()
+    write_position(mut out, bucket)
+    let found = false
+    for entry in list.view_of() {
+        if entry == p { found = true }
+        else { write_position(mut out, entry) }
+    }
+    if found == present { return true }
+    if present { write_position(mut out, p) }
+    if out.len() > INDEX_LIMIT { return false }
+    let frame = seal(INDEX_DOMAIN, out.view_of())
+    marrow.Save.save_blob(position_key(bucket, INDEX_DOMAIN), frame.view_of())
+}

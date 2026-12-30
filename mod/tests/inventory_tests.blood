@@ -99,7 +99,7 @@ test "partial space or no room for all containers leaves every stack unchanged" 
     grid.cells[BAR] = sample(9, 63)
     grid.cells[END - 1] = order.result.with_count(62)
     let limits = [64u32; 6]
-    let before = grid
+    let before = grid.snapshot()
     assert !craft_one(mut grid, gesture(QUICK, RESULT), order, limits)
     assert grid == before
     assert !craft_one(mut grid, gesture(LEFT, RESULT), order, limits)
@@ -136,7 +136,7 @@ test "adversarial gestures conserve every item and distinct component identity" 
         grid.cells[i] = types[i % 4].with_count((i % 17 + 1).to_u32())
         i += 1
     }
-    let original = grid
+    let original = grid.snapshot()
     let seed = 4379u64
     i = 0
     while i < 12000 {
@@ -147,7 +147,7 @@ test "adversarial gestures conserve every item and distinct component identity" 
         let src = gesture_source(grid, g)
         let role: Role = if src.id == 1 { .Bread } else if src.id == 2 { .Food } else { .Rejected }
         let limit: u32 = if src.id == 2 { 17 } else { 64 }
-        let prior = grid
+        let prior = grid.snapshot()
         if !move_items(mut grid, g, role, limit) { assert prior == grid }
         assert grid.cells[RESULT] == empty()
         assert grid.cells[0].id == 0 || grid.cells[0].id == 1

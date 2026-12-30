@@ -1,0 +1,61 @@
+namespace culinaryconstruct
+
+test "rollback restores both withdrawn kinds after a partial swap" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let pid = 5u32
+    let p = location(-1, -21, 32, 9)
+    let _ = marrow.sim_add_player(s, pid, p.dim, p.center())
+    let a = key("minecraft:apple")
+    let b = key("minecraft:ender_pearl")
+    marrow.sim_set_item_max_stack(s, a, 0, 64)
+    marrow.sim_set_item_max_stack(s, b, 0, 16)
+    provide { marrow.SimHost(s) } {
+        let st = new_station()
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 0, a, 0, 4, 0, false).moved == 4
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 41, b, 0, 16, 0, false).moved == 16
+        let before = read_inventory(pid, st)
+        let plan = before.snapshot()
+        plan.cells[BAR] = before.cells[CURSOR].with_count(17)
+        plan.cells[CURSOR] = before.cells[BAR]
+        assert !commit(pid, p, st, before, plan, empty())
+        assert read_inventory(pid, st) == before
+        plan.cells[BAR] = before.cells[CURSOR]
+        assert commit(pid, p, st, before, plan, empty())
+        assert read_inventory(pid, st) == plan
+        assert !commit(pid, p, st, before, plan, empty())
+        assert read_inventory(pid, st) == plan
+        return_cursor(pid)
+        let end = read_inventory(pid, st)
+        assert end.cells[BAR] == before.cells[CURSOR]
+        assert end.cells[CURSOR] == empty()
+        assert end.cells[BAR+1] == before.cells[BAR]
+    }
+}
+
+test "an unserializable input cannot take payment or yield an item" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let pid = 3u32
+    let p = location(0, 32, 71, -9)
+    let _ = marrow.sim_add_player(s, pid, p.dim, p.center())
+    let a = key("minecraft:apple")
+    marrow.sim_set_item_max_stack(s, a, 0, 64)
+    provide { marrow.SimHost(s) } {
+        let st = new_station()
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 9, a, 0, 8, 0, false).moved == 8
+        let before = read_inventory(pid, st)
+        let plan = before.snapshot()
+        plan.cells[1] = Stack { id: a, meta: 999, count: 8 }
+        plan.cells[MAIN] = empty()
+        assert !commit(pid, p, st, before, plan, empty())
+        assert read_inventory(pid, st) == before
+        assert load_station(p) == .Some(st.snapshot())
+        plan.cells[1].meta = 0
+        assert commit(pid, p, st, before, plan, empty())
+        let next = st.changed(plan)
+        assert next.revision == st.revision + 1
+        assert load_station(p) == .Some(next.snapshot())
+        assert read_inventory(pid, next) == plan
+    }
+}

@@ -1,0 +1,178 @@
+namespace culinaryconstruct
+
+pub fn read_inventory(pid: u32, st: Station) -> Grid needs { marrow.WorldRead } {
+    let grid = new_grid()
+    let i = 0u64
+    while i < INPUTS {
+        grid.cells[i] = st.inputs[i]
+        i += 1
+    }
+    i = MAIN
+    while i <= CURSOR {
+        grid.cells[i] = from_handle(marrow.WorldRead.player_slot_get(pid, player_index(i)))
+        i += 1
+    }
+    grid
+}
+
+// If a filling runs out before the bread, the next serving can be a
+// different recipe. Rebuild the offer at most once per active filling.
+pub fn buy(mut grid: Grid, g: Gesture, label: str) -> bool
+    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let purchased = 0u32
+    let groups = 0u32
+    while groups < 5 {
+        let batch = full_recipe_size(grid.cells[0..INPUTS])
+        if batch == 0 { break }
+        let order = offer(grid.cells[0..INPUTS], label)
+        if order.result.count == 0 { break }
+        let limits = [0u32; 6]
+        let j = 0u64
+        while j < INPUTS {
+            limits[j] = stack_limit(order.returns[j])
+            j += 1
+        }
+        let i = 0u32
+        while i < batch {
+            if !craft_one(mut grid, g, order, limits) { return purchased > 0 }
+            if g.action != QUICK { return true }
+            purchased += 1
+            i += 1
+        }
+        groups += 1
+    }
+    purchased > 0
+}
+
+@derive(Copy)
+priv struct Delta {
+    slot: u16
+    stack: Stack
+    count: i64
+}
+
+priv fn transfer(pid: u32, change: Delta, simulate: bool) -> i64 needs { marrow.WorldWrite } {
+    marrow.WorldWrite.player_inventory_transfer(pid, change.slot, change.stack.id,
+        change.stack.meta, change.count, 0, simulate).moved
+}
+
+priv fn undo(pid: u32, journal: [Delta]) needs { marrow.Core, marrow.WorldWrite } {
+    let n = journal.len()
+    while n > 0 {
+        n -= 1
+        let reverse = journal[n]
+        reverse.count = -reverse.count
+        if transfer(pid, reverse, false) != reverse.count {
+            marrow.Core.log(.Error, "Culinary Station inventory rollback failed")
+        }
+    }
+}
+
+priv fn apply_delta(pid: u32, mut journal: Vec<Delta>, delta: Delta) -> bool needs { marrow.WorldWrite } {
+    let moved = transfer(pid, delta, false)
+    if moved != 0 {
+        journal.push(Delta { slot: delta.slot, stack: delta.stack, count: moved })
+    }
+    moved == delta.count
+}
+
+// No find-by-type extraction, slot overwrite or unbounded give. Recheck
+// every changed stack and reserve all withdrawals before creating output.
+priv fn exchange(pid: u32, before: Grid, after: Grid, mut journal: Vec<Delta>) -> bool
+    needs { marrow.WorldRead, marrow.WorldWrite } {
+    let take = Vec.new<Delta>()
+    let add = Vec.new<Delta>()
+    let i = MAIN
+    while i <= CURSOR {
+        let old = before.cells[i]
+        let next = after.cells[i]
+        if old != next {
+            let slot = player_index(i)
+            if !old.valid() || !next.valid() || from_handle(marrow.WorldRead.player_slot_get(pid, slot)) != old {
+                return false
+            }
+            let retained = if old.same(next) { std.num.min(old.count, next.count) } else { 0u32 }
+            if old.count > retained {
+                let d = Delta { slot: slot, stack: old, count: retained.to_i64() - old.count.to_i64() }
+                if transfer(pid, d, true) != d.count { return false }
+                take.push(d)
+            }
+            if next.count > retained {
+                let d = Delta { slot: slot, stack: next, count: next.count.to_i64() - retained.to_i64() }
+                if old.count == retained && transfer(pid, d, true) != d.count { return false }
+                add.push(d)
+            }
+        }
+        i += 1
+    }
+    for d in take.view_of() {
+        if !apply_delta(pid, mut journal, d) { return false }
+    }
+    for d in add.view_of() {
+        if !apply_delta(pid, mut journal, d) { return false }
+    }
+    true
+}
+
+pub fn commit(pid: u32, p: Position, current: Station, before: Grid, after: Grid, drop: Stack) -> bool
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    let next = current.changed(after)
+    if before == after || !drop.valid() || current.changed(before) != current { return false }
+    let journal = Vec.new<Delta>()
+    if !exchange(pid, before, after, mut journal) {
+        undo(pid, journal.view_of())
+        return false
+    }
+    if next != current && !save_station(p, next) {
+        undo(pid, journal.view_of())
+        return false
+    }
+    if drop.count > 0 {
+        let origin = marrow.WorldRead.player_pos(pid)
+        origin.y += 1.1
+        let v = marrow.Vec3d { x: 0.0, y: 0.15, z: 0.0 }
+        if !marrow.WorldWrite.drop_item_ex(p.dim, origin, v, to_handle(drop), 40) {
+            if next != current && !save_station(p, current) {
+                marrow.Core.log(.Error, "Culinary Station drop rollback failed")
+            }
+            undo(pid, journal.view_of())
+            return false
+        }
+    }
+    true
+}
+
+pub fn transact(pid: u32, p: Position, current: Station, g: Gesture, label: str,
+                mut grid: Grid) -> bool
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    if !valid_gesture(g) { return false }
+    let plan = grid.snapshot()
+    let drop = empty()
+    if g.index == RESULT {
+        if !buy(mut plan, g, label) { return false }
+    } else if g.action >= THROW_ONE {
+        drop = plan_drop(mut plan, g)
+        if drop.count == 0 { return false }
+    } else {
+        let source = gesture_source(plan, g)
+        if !move_items(mut plan, g, role_of(source), stack_limit(source)) { return false }
+    }
+    if !commit(pid, p, current, grid, plan, drop) { return false }
+    grid = move plan
+    true
+}
+
+// Slot 41 is owned by the player's real menu. On a normal close, return
+// the cursor through vanilla inventory order with owned overflow drops.
+// Death and disconnection are handled by the host's normal cursor cleanup.
+pub fn return_cursor(pid: u32) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let slot = player_index(CURSOR)
+    let s = from_handle(marrow.WorldRead.player_slot_get(pid, slot))
+    if !s.valid() || s.count == 0 { return }
+    let d = Delta { slot: slot, stack: s, count: -s.count.to_i64() }
+    let journal = Vec.new<Delta>()
+    if !apply_delta(pid, mut journal, d)
+        || !marrow.WorldWrite.player_give(pid, s.id, s.meta, s.count) {
+        undo(pid, journal.view_of())
+    }
+}

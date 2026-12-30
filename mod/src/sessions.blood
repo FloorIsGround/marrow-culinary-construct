@@ -1,0 +1,224 @@
+namespace culinaryconstruct
+
+priv struct Viewer {
+    pid: u32
+    pos: Position
+    id: u64
+    turn: u64
+    label: str
+    last_tick: u64
+    requests: u32
+}
+
+priv struct Hub {
+    counter: u64
+    viewers: Vec<Viewer>
+}
+
+priv fn Hub.new() -> Hub {
+    Hub { counter: 0, viewers: Vec.new<Viewer>() }
+}
+
+pub fn reset_sessions() needs { marrow.Core } {
+    marrow.state_drop_server<Hub>()
+}
+
+priv fn find_viewer(hub: Hub, pid: u32) -> Option<u64> {
+    let i = 0u64
+    while i < hub.viewers.len() {
+        if hub.viewers[i].pid == pid { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv fn forget(mut hub: Hub, i: u64) {
+    let .Ok(_) = try hub.viewers.swap_remove(i) else { return }
+}
+
+priv fn owns_menu(pid: u32, p: Position) -> bool needs { marrow.WorldRead } {
+    let .Some(menu) = marrow.WorldRead.player_open_menu(pid) else { return false }
+    !menu.is_vanilla_container && menu.owner_mod_hash == key("culinary-construct")
+        && menu.has_pos && menu.screen_id == SCREEN_ID && location(menu.dim, menu.x, menu.y, menu.z) == p
+}
+
+pub fn in_reach(p: Position, v: marrow.Vec3d) -> bool {
+    let c = p.center()
+    let dx = c.x - v.x
+    let dy = c.y - v.y
+    let dz = c.z - v.z
+    dx*dx + dy*dy + dz*dz <= 64.0
+}
+
+priv fn can_use(pid: u32, p: Position) -> bool needs { marrow.WorldRead } {
+    if pid == 0 || marrow.WorldRead.player_dim(pid) != p.dim
+        || !in_reach(p, marrow.WorldRead.player_pos(pid)) { return false }
+    let .Some(v) = marrow.WorldRead.player_vitals(pid) else { return false }
+    v.game_mode != marrow.GAME_MODE_SPECTATOR && (v.flags & marrow.PLAYER_FLAG_DEAD) == 0
+        && v.health > 0.0 && marrow.WorldRead.player_may_interact(pid, p.dim, p.x, p.y, p.z)
+        && station_at(p)
+}
+
+priv fn close_view(v: Viewer) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let own = owns_menu(v.pid, v.pos)
+    if own || marrow.WorldRead.player_open_menu(v.pid) is .None { return_cursor(v.pid) }
+    if own { let _ = marrow.WorldWrite.close_screen(v.pid) }
+}
+
+priv fn display(v: Viewer, st: Station, cursor: Stack, reason: u8) -> bool
+    needs { marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let grid = new_grid()
+    let i = 0u64
+    while i < INPUTS {
+        grid.cells[i] = st.inputs[i]
+        i += 1
+    }
+    grid.cells[RESULT] = offer(st.inputs, v.label).result
+    grid.cells[CURSOR] = cursor
+    let message = View { pos: v.pos, seq: sequence(v.id, v.turn, st.revision),
+                         label: v.label.clone(), reason: reason, grid: move grid }
+    let .Some(bytes) = encode_view(message) else { return false }
+    marrow.Net.send_player(v.pid, key(VIEW_CHANNEL), bytes.view_of())
+}
+
+priv fn carried(pid: u32) -> Stack needs { marrow.WorldRead } {
+    from_handle(marrow.WorldRead.player_slot_get(pid, player_index(CURSOR)))
+}
+
+// Each viewer owns a private draft name. Only the six ingredients and
+// revision are shared. A hopper mutation takes the same notification path.
+priv fn refresh(mut hub: Hub, p: Position, st: Station, skip: u32)
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let i = hub.viewers.len()
+    while i > 0 {
+        i -= 1
+        let pid = hub.viewers[i].pid
+        if pid == skip || hub.viewers[i].pos != p { continue }
+        if st.inputs[0].count == 0 { hub.viewers[i].label = "" }
+        if !owns_menu(pid, p) || !can_use(pid, p) || !display(hub.viewers[i], st, carried(pid), UPDATE) {
+            close_view(hub.viewers[i])
+            forget(mut hub, i)
+        }
+    }
+}
+
+pub fn port_changed(p: Position, st: Station)
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let .Ready { lease } = marrow.state_try_claim_server<Hub>() else { return }
+    defer marrow.state_release(move lease)
+    refresh(mut lease.value, p, st, 0)
+}
+
+pub fn invalidate(p: Position) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let .Ready { lease } = marrow.state_try_claim_server<Hub>() else { return }
+    defer marrow.state_release(move lease)
+    let i = lease.value.viewers.len()
+    while i > 0 {
+        i -= 1
+        if lease.value.viewers[i].pos == p {
+            close_view(lease.value.viewers[i])
+            forget(mut lease.value, i)
+        }
+    }
+}
+
+pub fn on_player_leave() needs { marrow.Core } {
+    let .Ready { lease } = marrow.state_try_claim_server<Hub>() else { return }
+    defer marrow.state_release(move lease)
+    if find_viewer(lease.value, marrow.Core.event_context().player_id) is .Some(i) {
+        forget(mut lease.value, i)
+    }
+}
+
+pub fn on_block_interact() -> bool
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Net, marrow.Data } {
+    let e = marrow.Core.event_context()
+    if e.block_hash != key(BLOCK_ID) || e.player_id == 0 || marrow.event_is_synthetic(e)
+        || e.hand != 0 || ((e.flags & 1) != 0 && e.item_hash != 0) { return false }
+    let pid = e.player_id
+    let p = location(e.dim, e.x, e.y, e.z)
+    if !can_use(pid, p) { return false }
+    marrow.Core.cancel_event()
+    let .Some(st) = load_station(p) else { return true }
+    let .Some(lease) = marrow.state_claim_server<Hub>(Hub.new) else { return true }
+    defer marrow.state_release(move lease)
+    if find_viewer(lease.value, pid) is .Some(i) {
+        if owns_menu(pid, lease.value.viewers[i].pos) { return true }
+        forget(mut lease.value, i)
+    }
+    if marrow.WorldRead.player_open_menu(pid) is .Some(_) { return true }
+    lease.value.counter = successor(lease.value.counter)
+    let id = successor(position_key(p, lease.value.counter ^ (marrow.Core.tick() << 24) ^ pid.to_u64()))
+    let v = Viewer { pid: pid, pos: p, id: id, turn: 1, label: "", last_tick: 0, requests: 0 }
+    if display(v, st, carried(pid), OPEN) && marrow.WorldWrite.open_screen(pid, SCREEN_ID, p.dim, p.x, p.y, p.z) {
+        lease.value.viewers.push(move v)
+    }
+    true
+}
+
+pub fn current_request(seq: Sequence, active: Sequence) -> bool { seq == active && seq.session != 0 }
+
+priv fn dispatch(mut hub: Hub, pid: u32, r: Request)
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let .Some(i) = find_viewer(hub, pid) else { return }
+    if hub.viewers[i].id != r.seq.session { return }
+    let p = hub.viewers[i].pos
+    if r.click.action == CLOSE || !owns_menu(pid, p) || !can_use(pid, p) {
+        close_view(hub.viewers[i])
+        forget(mut hub, i)
+        return
+    }
+    let tick = marrow.Core.tick()
+    if tick != hub.viewers[i].last_tick {
+        hub.viewers[i].last_tick = tick
+        hub.viewers[i].requests = 0
+    }
+    if hub.viewers[i].requests >= 8 { return }
+    hub.viewers[i].requests += 1
+    let .Some(st) = load_station(p) else {
+        close_view(hub.viewers[i])
+        forget(mut hub, i)
+        return
+    }
+    let active = sequence(hub.viewers[i].id, hub.viewers[i].turn, st.revision)
+    let grid = read_inventory(pid, st)
+    let accepted = false
+    if current_request(r.seq, active) {
+        if r.click.action == EDIT {
+            if st.inputs[0].count != 0 {
+                hub.viewers[i].label = r.label.clone()
+                accepted = true
+            }
+        } else if r.click.action == SYNC {
+            accepted = true
+        } else if matches_inventory(r, grid) {
+            accepted = transact(pid, p, st, r.click, hub.viewers[i].label, mut grid)
+        }
+    }
+    // An acknowledgement consumes the request, even on a rejected click.
+    // An old duplicate can ask for a refresh but can never advance the turn.
+    if r.seq.turn == active.turn { hub.viewers[i].turn = successor(active.turn) }
+    let next = st.changed(grid)
+    if next.inputs[0].count == 0 { hub.viewers[i].label = "" }
+    let result = if accepted { ACCEPT } else { REFUSE }
+    if !display(hub.viewers[i], next, grid.cells[CURSOR], result) {
+        close_view(hub.viewers[i])
+        forget(mut hub, i)
+    }
+    if next != st { refresh(mut hub, p, next, pid) }
+}
+
+pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let .Some(lease) = marrow.state_claim_server<Hub>(Hub.new) else { return }
+    defer marrow.state_release(move lease)
+    let buf = [0u8; 178]
+    let n = 0u32
+    while n < 64 {
+        let .Some((pid, size)) = marrow.Net.recv(key(REQUEST_CHANNEL), mut buf) else { return }
+        n += 1
+        if pid == 0 || size.to_u64() > buf.len() { continue }
+        if decode_request(buf[0..size.to_u64()]) is .Some(r) {
+            dispatch(mut lease.value, pid, r)
+        }
+    }
+}

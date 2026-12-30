@@ -1,0 +1,67 @@
+namespace culinaryconstruct
+
+priv fn port_page(req: marrow.PortIoRequest, station: Station) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let slots = [marrow.port_slot_view_empty(); 6]
+    let start = req.slot_start.to_u64()
+    let count = 0u64
+    while start + count < INPUTS && count.to_i64() < req.amount {
+        let stack = station.inputs[start + count]
+        let capacity = if stack.count == 0 { MAX_STACK } else { std.num.max(stack_limit(stack), stack.count) }
+        slots[count] = marrow.PortSlotView {
+            resource_hash: stack.id, amount: stack.count.to_i64(), capacity: capacity.to_i64(),
+            meta_id: stack.meta, flags: 0,
+        }
+        count += 1
+    }
+    let _ = marrow.port_io_reply_slots(INPUTS.to_u32(), slots[0..count])
+}
+
+pub fn transfer_port(mut st: Station, req: marrow.PortIoRequest) -> u32
+    needs { marrow.WorldRead, marrow.Data } {
+    if req.domain != marrow.PORT_DOMAIN_ITEM || req.amount <= 0 || req.resource_hash == 0
+        || req.meta_id == marrow.META_ID_INVALID { return 0 }
+    let target = req.slot_start.to_u64()
+    if target != ANY && target >= INPUTS { return 0 }
+    let amount = std.num.min(req.amount, 594i64).to_u32()
+    let unit = Stack { id: req.resource_hash, meta: req.meta_id, count: 1 }
+    if req.op == marrow.PORT_IO_OP_INSERT {
+        return insert_inputs(mut st.inputs, target, unit, amount, role_of(unit), stack_limit(unit))
+    }
+    if req.op == marrow.PORT_IO_OP_EXTRACT {
+        return extract_inputs(mut st.inputs, target, unit, amount)
+    }
+    0
+}
+
+pub fn on_port_io() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save, marrow.Net } {
+    let .Some(req) = marrow.WorldWrite.port_io_request() else { return }
+    let p = location(req.dim, req.x, req.y, req.z)
+    if req.domain != marrow.PORT_DOMAIN_ITEM || !station_at(p) {
+        let _ = marrow.port_io_reply_amount(0)
+        return
+    }
+    let .Some(current) = load_station(p) else {
+        let _ = marrow.port_io_reply_amount(0)
+        return
+    }
+    if req.op == marrow.PORT_IO_OP_QUERY {
+        port_page(req, current)
+        return
+    }
+    let next = current.snapshot()
+    let n = transfer_port(mut next, req)
+    if n == 0 || req.simulate {
+        let _ = marrow.port_io_reply_amount(n.to_i64())
+        return
+    }
+    next.revision = if current.revision == 0xFFFF_FFFF_FFFF_FFFF { 1u64 } else { current.revision + 1 }
+    if !save_station(p, next) {
+        let _ = marrow.port_io_reply_amount(0)
+        return
+    }
+    if !marrow.port_io_reply_amount(n.to_i64()) {
+        if !save_station(p, current) { marrow.Core.log(.Error, "Culinary Station port rollback failed") }
+        return
+    }
+    port_changed(p, next)
+}

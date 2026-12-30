@@ -1,0 +1,91 @@
+namespace culinaryconstruct
+
+priv fn read_message() -> Option<View> needs { marrow.Net, marrow.Ui } {
+    let buf = [0u8; 8192]
+    let .Some((_,n)) = marrow.Net.recv(key(VIEW_CHANNEL),mut buf) else { return .None }
+    if n.to_u64() > buf.len() { return .None }
+    decode_view(buf[0..n.to_u64()])
+}
+
+test "two viewers, crossed sessions, stale clicks and a revoked permission" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    std.sync.Shared.with_mutex<marrow.SimState, ()>(s, |mut host: marrow.SimState| {
+        host.loopback = true
+    })
+    marrow.sim_set_active_state_domain(s,marrow.STATE_DOMAIN_SERVER)
+    marrow.sim_set_active_mod_slot(s,1)
+    marrow.sim_set_mod_slot_id(s,1,"culinary-construct")
+    marrow.sim_register_block_state(s,72,BLOCK_ID,true,0,2.5,[])
+    let p = location(0,-7,94,10)
+    let lives = marrow.player_vitals_empty()
+    lives.game_mode = 0
+    lives.health = 20.0
+    for pid in [17u32, 19u32] {
+        let _ = marrow.sim_add_player(s,pid,p.dim,p.center())
+        marrow.sim_set_player_vitals(s,pid,.Some(lives))
+        marrow.sim_set_player_may_interact(s,pid,p.dim,p.x,p.y,p.z,true)
+    }
+    let bread = key("minecraft:bread")
+    marrow.sim_set_item_max_stack(s,bread,0,64)
+    let st = new_station()
+    st.inputs[0] = sample(bread,1)
+    let click = gesture(LEFT,0)
+    let ev = marrow.event_context_empty()
+    ev.x = p.x
+    ev.y = p.y
+    ev.z = p.z
+    ev.block_hash = key(BLOCK_ID)
+    provide { marrow.SimHost(s) } {
+        marrow.WorldWrite.set_block(p.dim,p.x,p.y,p.z,72)
+        assert station_at(p)
+        assert save_station(p,st)
+        ev.player_id = 17
+        marrow.sim_set_event_context(s,ev)
+        assert on_block_interact()
+        let .Some(a) = read_message() else { assert false; return }
+        assert a.reason == OPEN && a.grid.cells[0].count == 1
+        ev.player_id = 19
+        marrow.sim_set_event_context(s,ev)
+        assert on_block_interact()
+        let .Some(b) = read_message() else { assert false; return }
+        assert a.seq != b.seq && b.pos == p
+        let first = encode_request(a.seq,click,"",a.grid)
+        let second = encode_request(b.seq,click,"",b.grid)
+        let channel = key(REQUEST_CHANNEL)
+        // A forged sender ID is impossible on the network. With another
+        // viewer's valid bytes the sender still cannot touch either cursor.
+        marrow.sim_push_packet(s,channel,19,first.view_of())
+        on_net_c2s()
+        assert read_message() is .None
+        assert load_station(p) == .Some(st.snapshot())
+        marrow.sim_push_packet(s,channel,17,first.view_of())
+        on_net_c2s()
+        let .Some(paid) = read_message() else { assert false; return }
+        assert paid.reason == ACCEPT && paid.grid.cells[CURSOR] == sample(bread,1)
+        let .Some(update) = read_message() else { assert false; return }
+        assert update.reason == UPDATE && update.grid.cells[0] == empty()
+        assert update.seq.revision == paid.seq.revision
+        marrow.sim_push_packet(s,channel,19,second.view_of())
+        marrow.sim_push_packet(s,channel,17,first.view_of())
+        on_net_c2s()
+        let .Some(stale) = read_message() else { assert false; return }
+        let .Some(duplicate) = read_message() else { assert false; return }
+        assert stale.reason == REFUSE && duplicate.reason == REFUSE
+        assert read_inventory(17,st).cells[CURSOR] == sample(bread,1)
+        assert read_inventory(19,st).cells[CURSOR] == empty()
+        let .Some(end) = load_station(p) else { assert false; return }
+        assert end.inputs[0] == empty()
+        marrow.sim_set_player_may_interact(s,17,p.dim,p.x,p.y,p.z,false)
+        let late = encode_request(duplicate.seq,click,"",duplicate.grid)
+        marrow.sim_push_packet(s,channel,17,late.view_of())
+        on_net_c2s()
+        assert marrow.WorldRead.player_open_menu(17) is .None
+        let returned = read_inventory(17,end)
+        assert returned.cells[CURSOR] == empty() && returned.cells[BAR] == sample(bread,1)
+        assert load_station(p) == .Some(end)
+        invalidate(p)
+        assert marrow.WorldRead.player_open_menu(19) is .None
+        reset_sessions()
+    }
+}

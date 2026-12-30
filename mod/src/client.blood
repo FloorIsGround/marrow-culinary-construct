@@ -1,0 +1,130 @@
+namespace culinaryconstruct
+
+priv struct Desk {
+    view: View
+    draft: str
+    seen: bool
+    pending: bool
+    sent_at: u64
+    buttons: u32
+    queue: [Gesture; 12]
+    queued: u64
+}
+
+priv fn Desk.new() -> Desk {
+    Desk {
+        view: View { pos: location(0,0,0,0), seq: sequence(0,0,0), reason: 0, label: "", grid: new_grid() },
+        draft: "", seen: false, pending: false, sent_at: 0, buttons: 0,
+        queue: [gesture(LEFT,0); 12], queued: 0
+    }
+}
+
+priv fn receive(mut d: Desk, move v: View) {
+    if v.reason == OPEN {
+        d = Desk.new()
+        d.draft = v.label.clone()
+    } else if d.view.seq.session != v.seq.session || d.view.pos != v.pos { return }
+    if v.reason == ACCEPT || v.reason == REFUSE { d.pending = false }
+    if v.reason == REFUSE || v.reason == UPDATE { d.queued = 0 }
+    if v.grid.cells[0].count == 0 { d.draft = "" }
+    d.view = move v
+}
+
+pub fn on_net_s2c() needs { marrow.Core, marrow.Net, marrow.Ui } {
+    let id = key(VIEW_CHANNEL)
+    let prefix = [0u8; 1]
+    let n = 0u32
+    while n < 48 {
+        let .Some(head) = marrow.Net.peek(id, mut prefix) else { return }
+        n += 1
+        let size = head.payload_len.to_u64()
+        if size < 44 || size > 100000 || prefix[0] != PROTOCOL {
+            let _ = marrow.Net.recv_seq(id, head.seq, mut prefix)
+            continue
+        }
+        let bytes = Vec.filled<u8>(size,0)
+        let .Some((_,len)) = marrow.Net.recv_seq(id, head.seq, mut bytes.view_of_mut()) else { return }
+        if len.to_u64() != size { continue }
+        if decode_view(bytes.view_of()) is .Some(v) {
+            let .Some(lease) = marrow.state_claim_client<Desk>(Desk.new) else { return }
+            defer marrow.state_release(move lease)
+            receive(mut lease.value, move v)
+        }
+    }
+}
+
+priv fn send_action(d: Desk, g: Gesture, label: str) -> bool needs { marrow.Net } {
+    let bytes = encode_request(d.view.seq, g, label, d.view.grid)
+    bytes.len() != 0 && marrow.Net.send_server(key(REQUEST_CHANNEL), bytes.view_of())
+}
+
+// One request in flight. While waiting, coalesce edits and defer further
+// clicks until we know exactly what came back on the cursor. A lost reply
+// can be queried, but the gesture which might have paid is never retried.
+priv fn flush(mut d: Desk, tick: u64) needs { marrow.Net } {
+    if d.pending {
+        if tick > d.sent_at && tick-d.sent_at >= 40 {
+            let _ = send_action(d, gesture(SYNC,0), "")
+            d.sent_at = tick
+        }
+        return
+    }
+    if d.draft != d.view.label && d.view.grid.cells[0].count > 0 {
+        if !send_action(d, gesture(EDIT,0), d.draft) { return }
+    } else if d.queued > 0 {
+        if !send_action(d, d.queue[0], "") { return }
+        d.queued -= 1
+        let i = 0u64
+        while i < d.queued {
+            d.queue[i] = d.queue[i+1]
+            i += 1
+        }
+    } else { return }
+    d.pending = true
+    d.sent_at = tick
+}
+
+priv fn render(mut d: Desk)
+    needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.Ui, marrow.Input } {
+    if !d.seen {
+        let _ = marrow.Ui.sprite_require(SHEET)
+        d.seen = true
+        d.buttons = marrow.Input.mouse_buttons()
+    }
+    let (w,h) = marrow.Ui.viewport()
+    let (x,y) = panel_origin(w,h)
+    let enabled = d.view.grid.cells[0].count > 0
+    panel(x,y,d.view.grid)
+    if enabled {
+        let field = marrow.Ui.text_edit("station.name",d.draft,"",105,
+            marrow.rect(x+62.0,y+16.0,104.0,16.0),marrow.EDIT_FLAG_BORDERLESS)
+        if field.changed { d.draft = limit_text(field.value) }
+    }
+    let i = MAIN
+    while i <= OFFHAND {
+        d.view.grid.cells[i] = from_handle(marrow.WorldRead.player_slot_get(marrow.LOCAL_PLAYER_ID,player_index(i)))
+        i += 1
+    }
+    let buttons = marrow.Input.mouse_buttons()
+    let presses = buttons & (buttons ^ d.buttons)
+    d.buttons = buttons
+    if draw_slots(x, y, d.view.grid, presses) is .Some(g) {
+        if d.queued < d.queue.len() {
+            d.queue[d.queued] = g
+            d.queued += 1
+        }
+    }
+    flush(mut d, marrow.Core.tick())
+}
+
+pub fn on_hud_2d() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.Ui, marrow.Input } {
+    let .Ready { lease } = marrow.state_try_claim_client<Desk>() else { return }
+    defer marrow.state_release(move lease)
+    if lease.value.view.seq.session == 0 { return }
+    if marrow.Ui.gui_screen_id() == SCREEN_ID.to_u32() {
+        render(mut lease.value)
+    } else if lease.value.seen {
+        let _ = send_action(lease.value,gesture(CLOSE,0),"")
+        lease.value = Desk.new()
+    }
+}

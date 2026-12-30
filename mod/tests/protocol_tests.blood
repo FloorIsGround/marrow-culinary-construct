@@ -1,0 +1,97 @@
+namespace culinaryconstruct
+
+test "a player can only ask for a gesture against the server session which issued the view" {
+    let seq = sequence(43,3,72)
+    let grid = new_grid()
+    grid.cells[MAIN] = sample(17,5)
+    grid.cells[BAR] = sample(21,3)
+    let g = gesture(NUMBER,MAIN)
+    g.other = BAR
+    let bytes = encode_request(seq,g,"",grid)
+    let .Some(r) = decode_request(bytes.view_of()) else { assert false; return }
+    assert r.click == g && r.seq == seq && matches_inventory(r,grid)
+    assert current_request(r.seq,seq)
+    assert !current_request(r.seq,sequence(42,3,72))
+    assert !current_request(r.seq,sequence(43,4,72))
+    assert !current_request(r.seq,sequence(43,3,73))
+    grid.cells[BAR].count -= 1
+    assert !matches_inventory(r,grid)
+    grid.cells[BAR].count += 1
+    grid.cells[MAIN] = sample(18,5)
+    assert !matches_inventory(r,grid)
+    grid.cells[MAIN] = sample(17,5)
+    grid.cells[CURSOR] = sample(5,1)
+    assert !matches_inventory(r,grid)
+    let i = 0u64
+    while i < bytes.len() {
+        assert decode_request(bytes.view_of()[0..i]) is .None
+        i += 1
+    }
+    bytes[2] = 250
+    assert decode_request(bytes.view_of()) is .None
+    bytes[2] = 0
+    bytes[3] = 42
+    bytes[4] = 1
+    assert decode_request(bytes.view_of()) is .None
+}
+
+test "invalid UTF-8, controls, surplus bytes and unknown opcodes fail closed" {
+    let seq = sequence(9,9,9)
+    let label = "Baker's ✨ special"
+    let wire_bytes = encode_request(seq,gesture(EDIT,0),label,new_grid())
+    let .Some(r) = decode_request(wire_bytes.view_of()) else { assert false; return }
+    assert r.label == label
+    wire_bytes[73] = 0
+    assert decode_request(wire_bytes.view_of()) is .None
+    wire_bytes[73] = 0xFF
+    assert decode_request(wire_bytes.view_of()) is .None
+    wire_bytes[73] = 65
+    wire_bytes[1] = 21
+    assert decode_request(wire_bytes.view_of()) is .None
+    wire_bytes[1] = CLOSE
+    assert decode_request(wire_bytes.view_of()) is .None
+    wire_bytes[1] = EDIT
+    wire_bytes.push(66)
+    assert decode_request(wire_bytes.view_of()) is .None
+    assert limit_text("1234567890123456789012345678901234🍎") == "1234567890123456789012345678901234"
+}
+
+test "a view is an exact, bounded copy of the station, output and cursor only" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let p = location(0,1,-50,3)
+    let v = View { seq: sequence(1,2,3), pos: p, label: "Soup", reason: OPEN, grid: new_grid() }
+    v.grid.cells[0] = sample(33,5)
+    v.grid.cells[2] = sample(78,4)
+    v.grid.cells[MAIN] = sample(193,16)
+    v.grid.cells[RESULT] = sample(44,1)
+    v.grid.cells[CURSOR] = sample(91,4)
+    provide { marrow.SimHost(s) } {
+        let .Some(packet) = encode_view(v) else { assert false; return }
+        let .Some(view) = decode_view(packet.view_of()) else { assert false; return }
+        assert view.pos == p && view.seq == v.seq && view.label == v.label && view.reason == OPEN
+        v.grid.cells[MAIN] = empty()
+        assert v.grid == view.grid
+        let i = 0u64
+        while i < packet.len() {
+            assert decode_view(packet.view_of()[0..i]) is .None
+            i += 1
+        }
+        packet.push(0)
+        assert decode_view(packet.view_of()) is .None
+    }
+}
+
+test "integer-pixel menu alignment and a bounded interaction radius" {
+    let (x,y) = panel_origin(427.0,240.0)
+    assert x == 125.0 && y == 39.0
+    assert slot_rect(x,y,0).x == 133.0 && slot_rect(x,y,0).y == 83.0
+    assert slot_rect(x,y,5).x == 241.0 && slot_rect(x,y,RESULT).x == 277.0
+    assert slot_rect(x,y,MAIN).y == 118.0 && slot_rect(x,y,BAR+8).x == 277.0
+    let p = location(0,12,0,-1)
+    let player = p.center()
+    player.x += 8.0
+    assert in_reach(p,player)
+    player.y += 0.02
+    assert !in_reach(p,player)
+}

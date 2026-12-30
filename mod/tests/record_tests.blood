@@ -1,0 +1,86 @@
+namespace culinaryconstruct
+
+test "chunk directory keeps dimensions and negative chunk boundaries separate" {
+    let p = location(-1, -1, -64, -17)
+    let chunk = location(-1, -1, 0, -2)
+    assert p.chunk() == chunk
+    assert location(-1,-16,0,-32).chunk() == chunk
+    assert position_key(p, STATION_DOMAIN) != position_key(p, INDEX_DOMAIN)
+    assert position_key(p, STATION_DOMAIN) != position_key(location(0,-1,-64,-17),STATION_DOMAIN)
+    let raw = std.bytes.Bytes.new()
+    write_position(mut raw, partition(chunk))
+    write_position(mut raw, p)
+    let .Some(one) = decode_directory(raw.view_of(), partition(chunk)) else { assert false; return }
+    assert one.len() == 1 && one[0] == p
+    write_position(mut raw, location(0, -1, 32, -17))
+    assert decode_directory(raw.view_of(), partition(chunk)) is .None
+    assert decode_directory(raw.view_of()[0..18], partition(chunk)) is .None
+}
+
+test "every truncated record and every single-byte save corruption is rejected" {
+    let patch = component.ComponentPatch.new()
+    patch.set_key("culinaryconstruct:test", [1u8,2u8,3u8])
+    let canonical = component.encode_patch(patch)
+    let bytes = std.bytes.Bytes.new()
+    assert write_record(mut bytes, Stack { id: 32, meta: 12, count: 3 }, canonical.view_of())
+    let i = 0u64
+    while i < bytes.len() {
+        assert read_record(bytes.view_of()[0..i], 0) is .None
+        i += 1
+    }
+    assert read_record(bytes.view_of(), 0xFFFF_FFFF_FFFF_FFFF) is .None
+    let .Some(ok) = read_record(bytes.view_of(), 0) else { assert false; return }
+    assert ok.stack.id == 32 && ok.stack.count == 3 && ok.end == bytes.len()
+    let frame = seal(STATION_DOMAIN, bytes.view_of())
+    assert unseal(INDEX_DOMAIN, frame.view_of(), INDEX_LIMIT) is .None
+    assert unseal(STATION_DOMAIN, frame.view_of(), bytes.len() - 1) is .None
+    i = 0
+    while i < frame.len() {
+        frame[i] ^= 1u8
+        assert unseal(STATION_DOMAIN, frame.view_of(), STATION_BYTES) is .None
+        frame[i] ^= 1u8
+        i += 1
+    }
+    assert unseal(STATION_DOMAIN, frame.view_of(), STATION_BYTES) is .Some(_)
+}
+
+test "new session re-interns actual bytes, not an ID owned by a previous world" {
+    let p = location(1, 20, 100, 20)
+    let a = marrow.sim_new()
+    let b = marrow.sim_new()
+    defer marrow.sim_close(move a)
+    defer marrow.sim_close(move b)
+    let patch = component.ComponentPatch.new()
+    patch.set_key("culinaryconstruct:test", [1u8,2u8,3u8])
+    let canonical = component.encode_patch(patch)
+    marrow.sim_set_component_bytes(a, 48, 0, canonical.view_of())
+    let station = new_station()
+    station.inputs[0] = sample(71, 4)
+    station.inputs[2] = Stack { id: 90, meta: 48, count: 1 }
+    let stored = Vec.new<u8>()
+    provide { marrow.SimHost(a) } {
+        assert remember(p, true) && remember(p, true)
+        let .Some(index) = directory(partition(p.chunk())) else { assert false; return }
+        assert index.len() == 1 && index[0] == p
+        assert remember(p, false)
+        let .Some(vacant) = directory(partition(p.chunk())) else { assert false; return }
+        assert vacant.len() == 0
+        let .Some(raw) = encode_station(p, station) else { assert false; return }
+        stored = move raw
+        assert save_station(p, station)
+        assert load_station(p) is .Some(_)
+    }
+    provide { marrow.SimHost(b) } {
+        let .Some(restored) = decode_station(stored.view_of(), p) else { assert false; return }
+        assert restored.inputs[0] == station.inputs[0]
+        let carried = restored.inputs[2]
+        assert carried.id == 90 && carried.count == 1 && carried.meta != 0
+        let bytes = [0u8; 3]
+        assert marrow.WorldRead.component_read(carried.meta, key("culinaryconstruct:test"), mut bytes) == 3
+        assert bytes == [1u8,2u8,3u8]
+        assert decode_station(stored.view_of(), location(2,20,100,20)) is .None
+        assert decode_station(stored.view_of()[0..stored.len()-1], p) is .None
+        stored.push(0)
+        assert decode_station(stored.view_of(), p) is .None
+    }
+}

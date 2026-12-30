@@ -1,6 +1,5 @@
 namespace culinaryconstruct
 
-@derive(Copy)
 pub struct Offer {
     pub result: Stack
     pub returns: [Stack; 6]

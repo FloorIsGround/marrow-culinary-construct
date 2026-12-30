@@ -1,0 +1,170 @@
+namespace culinaryconstruct
+
+// Messages carry gestures and observations only. The server owns the
+// location, inventory, recipes, executable components and change amounts.
+pub const SCREEN_ID: u16 = 781
+pub const REQUEST_CHANNEL: str = "culinaryconstruct:station/action"
+pub const VIEW_CHANNEL: str = "culinaryconstruct:station/view"
+pub const PROTOCOL: u8 = 1
+pub const EDIT: u8 = 10
+pub const CLOSE: u8 = 11
+pub const SYNC: u8 = 12
+pub const UPDATE: u8 = 0
+pub const OPEN: u8 = 1
+pub const ACCEPT: u8 = 2
+pub const REFUSE: u8 = 3
+
+@derive(Copy, Eq)
+pub struct Sequence {
+    pub session: u64
+    pub turn: u64
+    pub revision: u64
+}
+
+pub fn sequence(session: u64, turn: u64, revision: u64) -> Sequence {
+    Sequence { session: session, turn: turn, revision: revision }
+}
+
+pub fn successor(id: u64) -> u64 {
+    if id == 0xFFFF_FFFF_FFFF_FFFF { 1 } else { id + 1 }
+}
+
+priv fn write_sequence(mut out: std.bytes.Bytes, seq: Sequence) {
+    out.push_u64_le(seq.session)
+    out.push_u64_le(seq.turn)
+    out.push_u64_le(seq.revision)
+}
+
+priv fn read_sequence(raw: [u8], at: u64) -> Option<Sequence> {
+    let seq = sequence(wire.get_u64_le(raw, at), wire.get_u64_le(raw, at+8), wire.get_u64_le(raw, at+16))
+    if seq.session == 0 || seq.turn == 0 || seq.revision == 0 { return .None }
+    .Some(seq)
+}
+
+pub fn parse_label(raw: [u8]) -> Option<str> {
+    if raw.len() > 105 { return .None }
+    let .Ok(text) = try std.text.from_utf8_slice(raw) else { return .None }
+    if !valid_label(text) { return .None }
+    .Some(text)
+}
+
+pub struct Request {
+    pub seq: Sequence
+    pub click: Gesture
+    pub label: str
+    pub selected: Stack
+    pub cursor: Stack
+    pub bar: Stack
+}
+
+priv fn observation(mut out: std.bytes.Bytes, stack: Stack) {
+    out.push_u64_le(stack.id)
+    out.push_u32_le(stack.count)
+}
+
+priv fn read_observation(raw: [u8], at: u64) -> Stack {
+    Stack { id: wire.get_u64_le(raw, at), meta: 0, count: wire.get_u32_le(raw, at + 8) }
+}
+
+pub fn same_observation(expected: Stack, actual: Stack) -> bool {
+    expected.id == actual.id && expected.count == actual.count
+}
+
+pub fn matches_inventory(r: Request, grid: Grid) -> bool {
+    let g = r.click
+    if !valid_gesture(g) || !same_observation(r.cursor, grid.cells[CURSOR]) { return false }
+    if g.index >= MAIN && !same_observation(r.selected, grid.cells[g.index]) { return false }
+    if g.action == NUMBER && !same_observation(r.bar, grid.cells[g.other]) { return false }
+    true
+}
+
+priv fn valid_request(g: Gesture, label: str) -> bool {
+    if g.action < EDIT { return valid_gesture(g) && label == "" }
+    if g.action > SYNC || g.index != 0 || g.other != 0 || g.mask != 0 { return false }
+    if g.action == EDIT { return valid_label(label) }
+    label == ""
+}
+
+pub fn encode_request(seq: Sequence, g: Gesture, label: str, grid: Grid) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if !valid_request(g, label) { return out.into_vec() }
+    out.push_byte(PROTOCOL)
+    out.push_byte(g.action)
+    out.push_byte(g.index.to_u8())
+    out.push_byte(g.other.to_u8())
+    out.push_u64_le(g.mask)
+    write_sequence(mut out, seq)
+    observation(mut out, if g.index >= MAIN { grid.cells[g.index] } else { empty() })
+    observation(mut out, grid.cells[CURSOR])
+    observation(mut out, if g.action == NUMBER { grid.cells[g.other] } else { empty() })
+    out.push_byte(label.len().to_u8())
+    out.push_str(label)
+    out.into_vec()
+}
+
+pub fn decode_request(raw: [u8]) -> Option<Request> {
+    if raw.len() < 73 || raw.len() > 178 || raw[0] != PROTOCOL || raw.len() != 73 + raw[72].to_u64() {
+        return .None
+    }
+    let .Some(seq) = read_sequence(raw, 12) else { return .None }
+    let g = Gesture { action: raw[1], index: raw[2].to_u64(), other: raw[3].to_u64(), mask: wire.get_u64_le(raw,4) }
+    let .Some(label) = parse_label(raw[73..raw.len()]) else { return .None }
+    if !valid_request(g, label) { return .None }
+    let r = Request { seq: seq, click: g, label: label, selected: read_observation(raw,36),
+                      cursor: read_observation(raw,48), bar: read_observation(raw,60) }
+    if !r.selected.valid() || !r.cursor.valid() || !r.bar.valid() { return .None }
+    .Some(r)
+}
+
+pub struct View {
+    pub seq: Sequence
+    pub pos: Position
+    pub label: str
+    pub reason: u8
+    pub grid: Grid
+}
+
+pub fn encode_view(v: View) -> Option<Vec<u8>> needs { marrow.WorldRead } {
+    if !valid_label(v.label) || v.reason > REFUSE { return .None }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(PROTOCOL)
+    out.push_byte(v.reason)
+    out.push_byte(v.label.len().to_u8())
+    out.push_byte(0)
+    write_position(mut out, v.pos)
+    write_sequence(mut out, v.seq)
+    out.push_str(v.label)
+    let i = 0u64
+    while i <= RESULT {
+        if !write_stack(mut out, v.grid.cells[i], true) { return .None }
+        i += 1
+    }
+    if !write_stack(mut out, v.grid.cells[CURSOR], true) { return .None }
+    .Some(out.into_vec())
+}
+
+pub fn decode_view(raw: [u8]) -> Option<View> needs { marrow.Ui } {
+    if raw.len() < 44 || raw.len() > 100000 || raw[0] != PROTOCOL || raw[1] > REFUSE || raw[3] != 0 {
+        return .None
+    }
+    let .Some(p) = read_position(raw, 4) else { return .None }
+    let .Some(seq) = read_sequence(raw, 20) else { return .None }
+    let at = 44 + raw[2].to_u64()
+    if at > raw.len() { return .None }
+    let .Some(text) = parse_label(raw[44..at]) else { return .None }
+    let grid = new_grid()
+    let i = 0u64
+    while i < 8 {
+        let .Some(span) = read_record(raw, at) else { return .None }
+        let slot = span.stack
+        if span.end > span.start {
+            slot.meta = marrow.Ui.component_intern_client(raw[span.start..span.end])
+            if slot.meta == 0 || slot.meta == marrow.META_ID_INVALID { return .None }
+        }
+        grid.cells[if i == 7 { CURSOR } else { i }] = slot
+        i += 1
+        at = span.end
+    }
+    if at != raw.len() { return .None }
+    .Some(View { seq: seq, pos: p, label: text, reason: raw[1], grid: move grid })
+}

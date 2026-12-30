@@ -14,7 +14,7 @@ Mod {
     side: .Both
     namespaces: ["culinaryconstruct"]
     caps: [.WorldRead, .WorldWrite, .Machine, .Save, .Net, .Hud, .Input, .Assets]
-    hooks: [.Init, .ItemTooltip]
+    hooks: [.Init, .WorldLoad, .BlockPlace, .BlockBreakCommitted, .ChunkLoad, .ChunkUnload, .PortIo, .BlockInteract, .PlayerLeave, .NetC2s, .NetS2c, .Hud2d, .ItemTooltip]
     include_c_tags: true
     deps: []
 }

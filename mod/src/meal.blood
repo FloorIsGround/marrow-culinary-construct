@@ -179,7 +179,7 @@ priv fn multiplier(n: u32) -> str {
 /// Keep the ingredient list in slot order for the tooltip. Combine repeated
 /// ingredients in the short name independently of their position in the row.
 pub fn meal_name(meal: Meal, names: [str]) -> str {
-    let caption = "".clone()
+    let caption = ""
     let words = Vec.new<str>()
     let i = 0u64
     while i < names.len() && i < 5 {

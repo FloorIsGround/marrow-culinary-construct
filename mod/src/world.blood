@@ -1,0 +1,118 @@
+namespace culinaryconstruct
+
+pub const BLOCK_ID: str = "culinaryconstruct:culinary_station"
+
+pub fn station_at(p: Position) -> bool needs { marrow.WorldRead } {
+    let state = marrow.WorldRead.get_block(p.dim, p.x, p.y, p.z)
+    state != 0 && marrow.WorldRead.block_state_id(BLOCK_ID) == .Some(state)
+}
+
+pub fn from_handle(h: marrow.StackHandle) -> Stack {
+    if marrow.stack_handle_is_empty(h) { return empty() }
+    if h.amount > MAX_STACK.to_i64() || h.aux_val > 0xFFFF_FFFE {
+        return Stack { id: h.key.bits, meta: marrow.META_ID_INVALID, count: 1 }
+    }
+    Stack { id: h.key.bits, meta: h.aux_val.to_u32(), count: h.amount.to_u32() }
+}
+
+pub fn to_handle(s: Stack) -> marrow.StackHandle {
+    marrow.StackHandle { key: resource.key_from_bits(s.id), aux_val: s.meta.to_u64(), amount: s.count.to_i64() }
+}
+
+pub fn Position.center(p: Position) -> marrow.Vec3d {
+    marrow.Vec3d { x: p.x.to_f64() + 0.5, y: p.y.to_f64() + 0.5, z: p.z.to_f64() + 0.5 }
+}
+
+priv fn unregister(p: Position) needs { marrow.WorldWrite } {
+    let _ = marrow.WorldWrite.port_unregister(p.dim, p.x, p.y, p.z, prim.FACE_NONE, marrow.PORT_DOMAIN_ITEM)
+}
+
+pub fn register(p: Position) -> bool needs { marrow.WorldWrite } {
+    let domain = marrow.PORT_DOMAIN_ITEM
+    if !marrow.WorldWrite.port_register(p.dim, p.x, p.y, p.z, prim.FACE_NONE,
+                                         domain, marrow.PORT_ACCESS_BOTH, 594) { return false }
+    if marrow.WorldWrite.port_set_flags(p.dim, p.x, p.y, p.z, prim.FACE_NONE,
+                                         domain, marrow.PORT_FLAG_DYNAMIC) { return true }
+    // A static port would own a second inventory. Never leave one behind.
+    unregister(p)
+    false
+}
+
+pub fn on_block_place() -> bool needs { marrow.Core, marrow.WorldWrite, marrow.Save } {
+    let e = marrow.Core.event_context()
+    if e.block_hash != key(BLOCK_ID) { return false }
+    let pos = location(e.dim, e.x, e.y, e.z)
+    if !remember(pos, true) || !register(pos) {
+        marrow.Core.log(.Error, "Culinary Station storage unavailable during placement")
+        return false
+    }
+    true
+}
+
+pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
+    reset_sessions()
+    let i = 0u64
+    while i < PARTITIONS {
+        if directory(location(0, i.to_i32(), 0, 0)) is .Some(list) {
+            for p in list.view_of() {
+                if !register(p) { marrow.Core.log(.Error, "Culinary Station port unavailable on world load") }
+            }
+        } else { marrow.Core.log(.Error, "Culinary Station directory unreadable. Leaving it untouched.") }
+        i += 1
+    }
+}
+
+pub fn on_chunk_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
+    let e = marrow.Core.event_context()
+    let chunk = location(e.dim, e.cx, 0, e.cz)
+    let .Some(list) = directory(partition(chunk)) else { return }
+    for p in list.view_of() {
+        if p.chunk() == chunk && !register(p) { marrow.Core.log(.Error, "Culinary Station port unavailable on chunk load") }
+    }
+}
+
+pub fn on_chunk_unload() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
+    let e = marrow.Core.event_context()
+    let chunk = location(e.dim, e.cx, 0, e.cz)
+    let .Some(list) = directory(partition(chunk)) else { return }
+    for p in list.view_of() {
+        if p.chunk() == chunk { unregister(p) }
+    }
+}
+
+priv fn spill(p: Position, original: Station) -> bool
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    // Commit removal of each physical stack before queuing its drop. A
+    // refused drop stays recoverable at this position after replacement.
+    let rest = original.snapshot()
+    let i = 0u64
+    while i < INPUTS {
+        let stack = rest.inputs[i]
+        if stack.count > 0 {
+            rest.inputs[i] = empty()
+            if !save_station(p, rest) { return false }
+            let v = marrow.Vec3d { x: (i.to_f64() - 2.5) * 0.016, y: 0.15, z: 0.015 }
+            if !marrow.WorldWrite.drop_item_ex(p.dim, p.center(), v, to_handle(stack), 10) {
+                rest.inputs[i] = stack
+                if !save_station(p, rest) {
+                    marrow.Core.log(.Error, "Culinary Station could not restore a refused item drop")
+                }
+                return false
+            }
+        }
+        i += 1
+    }
+    remember(p, false)
+}
+
+pub fn on_block_break_committed(e: marrow.BlockBreakCommittedEvent)
+    needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    if e.block_hash != key(BLOCK_ID) { return }
+    let p = location(e.dim, e.x, e.y, e.z)
+    invalidate(p)
+    unregister(p)
+    if load_station(p) is .Some(st) {
+        if spill(p, st) { return }
+    }
+    marrow.Core.log(.Error, "Culinary Station removal interrupted. Restore the station at the same location to recover stored inputs.")
+}

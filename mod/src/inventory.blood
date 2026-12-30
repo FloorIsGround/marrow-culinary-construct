@@ -10,12 +10,13 @@ pub const OFFHAND: u64 = 43
 pub const CURSOR: u64 = 44
 pub const ANY: u64 = 0xFFFF_FFFF
 
-@derive(Copy, Eq)
+@derive(Eq)
 pub struct Grid {
     pub cells: [Stack; 45]
 }
 
 pub fn new_grid() -> Grid { Grid { cells: [empty(); 45] } }
+pub fn Grid.snapshot(g: Grid) -> Grid { Grid { cells: g.cells } }
 
 pub fn player_index(at: u64) -> u16 {
     if at == CURSOR { return marrow.PLAYER_INV_SLOT_CARRIED }
@@ -250,7 +251,7 @@ pub fn craft_one(mut grid: Grid, g: Gesture, order: Offer, limits: [u32]) -> boo
     if g.index != RESULT || !valid_gesture(g) || limits.len() != INPUTS
         || !order.result.valid() || order.result.count == 0 || order.result.count > 64
         || full_recipe_size(grid.cells[0..INPUTS]) == 0 { return false }
-    let plan = grid
+    let plan = grid.snapshot()
     if g.action == QUICK {
         if stow(mut plan, order.result, 64, true) != order.result.count { return false }
     } else {
@@ -271,6 +272,6 @@ pub fn craft_one(mut grid: Grid, g: Gesture, order: Offer, limits: [u32]) -> boo
         }
         i += 1
     }
-    grid = plan
+    grid = move plan
     true
 }

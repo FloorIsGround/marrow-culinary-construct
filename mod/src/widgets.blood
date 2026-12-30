@@ -1,0 +1,128 @@
+namespace culinaryconstruct
+
+pub const SHEET: str = "culinaryconstruct:textures/gui/culinary_station_gui.png"
+
+pub fn panel_origin(w: f32, h: f32) -> (f32, f32) {
+    (std.f32.floor((w-176.0)*0.5), std.f32.floor((h-161.0)*0.5))
+}
+
+pub fn slot_rect(x: f32, y: f32, i: u64) -> marrow.Rect {
+    if i == 0 { return marrow.rect(x+8.0, y+44.0, 16.0, 16.0) }
+    if i < INPUTS { return marrow.rect(x+44.0+(i-1).to_f32()*18.0, y+44.0, 16.0, 16.0) }
+    if i == RESULT { return marrow.rect(x+152.0, y+44.0, 16.0, 16.0) }
+    let dx = ((i-MAIN)%9).to_f32()*18.0
+    let dy = if i >= BAR { 137.0f32 } else { 79.0f32+((i-MAIN)/9).to_f32()*18.0 }
+    marrow.rect(x+8.0+dx, y+dy, 16.0, 16.0)
+}
+
+priv fn fill(r: marrow.Rect, top: u32, bottom: u32) needs { marrow.Ui } {
+    marrow.Ui.surface(r, marrow.SurfaceStyle {
+        mode: marrow.SURF_SOLID_RECT, rgba0: top, rgba1: bottom, radius_px: 0, border_half_px: 0,
+        uv: (0,0,0,0), aux: (0,0,0,0), flags: 0
+    })
+}
+
+priv fn blit(x: f32, y: f32, u: f32, v: f32, w: f32, h: f32) -> bool needs { marrow.Ui } {
+    marrow.Ui.sprite(key(SHEET), marrow.rect(u,v,w,h), marrow.rect(x,y,w,h), 0xFFFF_FFFF)
+}
+
+pub fn panel(x: f32, y: f32, grid: Grid) needs { marrow.Ui } {
+    let enabled = grid.cells[0].count > 0
+    let valid = grid.cells[RESULT].count > 0
+    let (w,h) = marrow.Ui.viewport()
+    fill(marrow.rect(0.0,0.0,w,h), 0x1010_10C0, 0x1010_10D0)
+    let _ = blit(x,y,0.0,0.0,176.0,161.0)
+    let row = if enabled { 161.0f32 } else { 177.0f32 }
+    if !blit(x+59.0,y+16.0,0.0,row,110.0,16.0) {
+        fill(marrow.rect(x+59.0,y+16.0,110.0,16.0), 0x4E47_37FF, 0)
+    }
+    if enabled && !valid { let _ = blit(x+133.0,y+43.0,176.0,0.0,18.0,18.0) }
+    marrow.Ui.glyph_run("station.title","Craft & Name",x+60.0,y+6.0,0,1.0,0x4040_40FF,0)
+    marrow.Ui.glyph_run("station.inventory","Inventory",x+8.0,y+67.0,0,1.0,0x4040_40FF,0)
+}
+
+pub fn icon(s: Stack) -> marrow.ItemView {
+    let item = marrow.item_view_empty()
+    if s.valid() && s.count != 0 {
+        item.key = marrow.stack_handle_icon_key(to_handle(s))
+        item.count = s.count
+    }
+    item
+}
+
+pub fn limit_text(value: str) -> str {
+    if valid_label(value) { return value.clone() }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(value)
+    let end = std.num.min(bytes.len(), 105u64)
+    while end > 0 {
+        if parse_label(bytes.view_of()[0..end]) is .Some(text) { return text }
+        end -= 1
+    }
+    ""
+}
+
+priv fn slot_gesture(action: marrow.SlotAction, index: u64) -> Option<Gesture> needs { marrow.Ui } {
+    let g = gesture(LEFT,index)
+    match action {
+        .PickupAll | .PlaceAll => {},
+        .PickupHalf | .PlaceOne => { g.action = RIGHT },
+        .QuickMove => { g.action = QUICK },
+        .HotbarSwap { bar_slot } => {
+            if bar_slot > 8 && bar_slot != 40 { return .None }
+            g.action = NUMBER
+            g.other = if bar_slot == 40 { OFFHAND } else { BAR + bar_slot.to_u64() }
+        },
+        .Drop { full_stack } => { g.action = if full_stack { THROW_ALL } else { THROW_ONE } },
+        .PickupAllMatching => { g.action = GATHER },
+        .QuickCraft { drag_mode } => {
+            if drag_mode != 1 && drag_mode != 2 { return .None }
+            g.action = if drag_mode == 1 { SPLIT } else { EACH }
+            let ids = [0u32; 43]
+            let n = marrow.Ui.drag_slots(mut ids).to_u64()
+            let i = 0u64
+            while i < n && i < END {
+                let slot = ids[i].to_u64()
+                if slot < END && slot != RESULT { g.mask |= 1u64 << slot }
+                i += 1
+            }
+        },
+        _ => { return .None },
+    }
+    if valid_gesture(g) { .Some(g) } else { .None }
+}
+
+pub fn draw_slots(x: f32, y: f32, grid: Grid, presses: u32) -> Option<Gesture>
+    needs { marrow.Ui, marrow.Input } {
+    let cursor = grid.cells[CURSOR]
+    marrow.Ui.set_screen_menu_meta(marrow.MENU_SCREEN_FLAG_DISABLE_WHEEL | marrow.MENU_SCREEN_FLAG_DISABLE_TWEAKS,
+                                   icon(cursor))
+    let (mx,my) = marrow.Input.mouse_pos()
+    let click: Option<Gesture> = .None
+    let hovered = empty()
+    let i = 0u64
+    while i < END {
+        let r = slot_rect(x,y,i)
+        let flags = marrow.SLOT_FLAG_NO_FRAME
+        if i >= MAIN { flags |= marrow.SLOT_FLAG_PLAYER_INV }
+        if i == RESULT { flags |= marrow.SLOT_FLAG_OUTPUT }
+        let a = marrow.Ui.slot_ex("station.slot.${i}", icon(grid.cells[i]), r, flags)
+        if slot_gesture(a,i) is .Some(g) { click = .Some(g) }
+        if marrow.Ui.hit_test(r) {
+            hovered = grid.cells[i]
+            fill(r, 0xFFFF_FF80, 0)
+        }
+        i += 1
+    }
+    if cursor.count != 0 {
+        marrow.Ui.push_layer(.Drag)
+        marrow.Ui.item("station.cursor", icon(cursor), marrow.rect(mx-8.0, my-8.0, 16.0,16.0))
+        marrow.Ui.pop_layer()
+        if (presses & 3) != 0 && !marrow.Ui.hit_test(marrow.rect(x,y,176.0,161.0)) {
+            click = .Some(gesture(if (presses & 1) != 0 { THROW_ALL } else { THROW_ONE }, CURSOR))
+        }
+    } else if hovered.count > 0 {
+        let _ = marrow.Ui.tooltip_show_item(hovered.id,hovered.meta,hovered.count,mx.to_i32(),my.to_i32())
+    }
+    click
+}

@@ -8,6 +8,7 @@ Package {
         Dep { name: "component", caps: [] },
         Dep { name: "nbt", caps: [] },
         Dep { name: "prim", caps: [] },
+        Dep { name: "resource", caps: [] },
         Dep { name: "save", caps: [] },
         Dep { name: "wire", caps: [] },
     ]

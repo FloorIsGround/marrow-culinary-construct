@@ -9,7 +9,7 @@ priv fn tooltip_value(doc: nbt.NbtDoc, node: u32) -> str {
     name
 }
 
-pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.WorldRead } {
+pub fn on_item_tooltip() needs { marrow.Ui, marrow.WorldRead } {
     let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
     if ctx.kind != marrow.TOOLTIP_KIND_LINES || !is_meal(ctx.item_hash) || ctx.meta_id == 0
         || (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0 { return }
