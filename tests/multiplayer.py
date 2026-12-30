@@ -879,6 +879,50 @@ def overflow():
     return [c]
 
 
+def stacked():
+    """Account for decorated bowls even when eating a stack with no free space."""
+    c = Peer("Cook")
+    setup(c)
+    china = 'bowl[custom_name="Red rim",custom_data={pattern:2}]'
+    c.item(0, f"{china} 2")
+    c.item(1, "carrot 2")
+    c.open()
+    c.bar(0)
+    c.bar(1)
+    c.name_meal("Garden snack")
+    c.output(shift=True)
+    c.close()
+    c.cmd("give Cook stone 2240")
+    c.wait()
+    c.count("full", "stone", 2240)
+    c.verify("one_stack", f'if items entity Cook hotbar.8 {BOWL}[count=2,custom_name="Garden snack"]')
+    c.count("no_early_bowls", "bowl", 0)
+    hungry(c, 8)
+    consume(c)
+    c.count("one_left", BOWL, 1)
+    c.count("still_full", "stone", 2240)
+    c.cmd("execute as @e[type=item,x=8,y=220,z=8,distance=..16] run data get entity @s Item")
+    c.verify(
+        "first_dropped",
+        'if entity @e[type=item,x=8,y=220,z=8,distance=..16,nbt={Item:{id:"minecraft:bowl",count:1}}] '
+        f'if items entity Cook hotbar.8 {BOWL}[count=1,custom_name="Garden snack"]',
+    )
+    c.count("nothing_duplicated", "bowl", 0)
+    consume(c)
+    c.count("no_meals_left", BOWL, 0)
+    c.verify("last_in_hand", f"if items entity Cook hotbar.8 {china}")
+    c.cmd("tp Cook @e[type=item,sort=nearest,limit=1]")
+    c.wait(1800)
+    c.count("matching_pair", china, 2)
+    c.count("only_two", "bowl", 2)
+    c.count("kept_all_stone", "stone", 2240)
+    c.cmd("setblock 8 220 8 air")
+    c.wait()
+    c.verify("no_extras", "unless entity @e[type=item,x=8,y=220,z=8,distance=..16]")
+    c.healthy()
+    return [c]
+
+
 def tableware():
     """Charge every filling, return every container, then recover both base bowls by eating."""
     c = Peer("Cook")
@@ -1028,6 +1072,7 @@ def picnic():
 SUITES = {
     "picnic": picnic,
     "tableware": tableware,
+    "stacked": stacked,
     "overflow": overflow,
     "batch": batch,
     "hands": hands,

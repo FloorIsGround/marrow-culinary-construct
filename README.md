@@ -51,7 +51,7 @@ Sandwiches split the food value across a batch. Bowls always make one meal. More
 
 The ingredients stay in the station when you leave. Everyone at a station sees the same inputs. Each player has a private name field. The server rechecks the ingredients when someone takes a meal.
 
-Buckets, bottles and the bowls from soup ingredients come back at crafting time. The bowl you used as the base comes back after eating. Leave space in your inventory for the returns. If a complete serving and its containers cannot fit, the station leaves that serving untouched.
+Buckets, bottles and the bowls from soup ingredients come back at crafting time. The bowl you used as the base comes back after eating. If you eat from a stack with a full inventory, look for the empty bowl on the ground. Leave space in your inventory for the returns. If a complete serving and its containers cannot fit, the station leaves that serving untouched.
 
 Hoppers can move the six inputs. The result slot is a preview, so a hopper underneath can **drain the ingredients**. Break the station to recover what is still inside.
 

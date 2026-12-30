@@ -52,7 +52,7 @@ for suite in station survival hands
 do
   python3 tests/client.py "$suite" --scale 3 --hosts "$HOSTS" --mod "$module" --output "build/client-$suite" || exit 1
 done
-for suite in supper race picnic restart hands batch capacity overflow gestures automation components effects tableware death settings
+for suite in supper race picnic restart hands batch capacity overflow gestures automation components effects tableware stacked death settings
 do
   python3 tests/multiplayer.py "$suite" --hosts "$HOSTS" --mod "$module" --output "build/mp-$suite" || exit 1
 done
@@ -68,6 +68,7 @@ The integrated tests use mouse and keyboard actions with strict input and log ch
 | [Tastings](../tests/tastings.py) | 182 measured recipes against the live registry, including 147 outputs, 19 incomplete or invalid combinations and 16 rejected inputs |
 | [Client](../tests/client.py) | Placement, invalid preview, naming, right-click, Shift-click, drag splitting, survival mining, held items and the empty station after reopening |
 | [Multiplayer](../tests/multiplayer.py) `supper` and `race` | Craft the station in a real crafting table, mix and eat stew, check nutrition and returns, then let two clients race for one batch with different labels |
+| `stacked` | Eat a stack of two meals with a full inventory. Recover the first decorated bowl from the ground and the last one in hand. Check the original names, components and exact counts. |
 | `picnic` | One player stores named meals in a chest. Restart the server and have a second player retrieve and eat them. Verify the potion effect, decorated bowl and remaining sandwich. |
 | `restart`, `death`, `capacity` and `overflow` | Disconnect with an occupied cursor, restart the server, recover the meal, verify death drops and refuse unpayable recipes. With a full inventory, count the exact partial merge and dropped balance on close. |
 | `hands` and `batch` | Open while holding buckets, blocks or projectiles, verify normal pouring after close, make 192 sandwiches and check the 35-unit label limit and changing recipes |
