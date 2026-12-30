@@ -59,3 +59,98 @@ test "an unserializable input cannot take payment or yield an item" {
         assert read_inventory(pid, next) == plan
     }
 }
+
+test "cursor overflow returns only the balance after a partial inventory credit" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let pid = 23u32
+    let p = location(-1, 17, 88, -3)
+    let _ = marrow.sim_add_player(s, pid, p.dim, p.center())
+    let food = key("minecraft:apple")
+    let filler = key("minecraft:stone")
+    marrow.sim_set_item_max_stack(s, food, 0, 64)
+    marrow.sim_set_item_max_stack(s, filler, 0, 64)
+    provide { marrow.SimHost(s) } {
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 2, food, 0, 61, 0, false).moved == 61
+        assert marrow.WorldWrite.player_inventory_transfer(pid, marrow.STORAGE_SLOT_ANY, filler,
+            0, 2240, 0, false).moved == 2240
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 41, food, 0, 17, 0, false).moved == 17
+        // Simulate a host that cannot validate the overflow stack for a
+        // single owned drop. Never put the three credited apples back.
+        let bad = marrow.sim_item_details_new(1, 0, 0, 0, 0, "Apple", "", [], [], "", "", [])
+        marrow.sim_set_item_details_for(s, food, 0, move bad)
+        return_cursor(pid)
+        assert marrow.WorldRead.player_slot_get(pid, 2).amount == 64
+        assert marrow.WorldRead.player_slot_get(pid, 41).amount == 14
+        assert marrow.sim_player_give_drops(s).len() == 0
+        let good = marrow.sim_item_details_new(64, 0, 0, 0, 0, "Apple", "", [], [], "", "", [])
+        marrow.sim_set_item_details_for(s, food, 0, move good)
+        return_cursor(pid)
+        return_cursor(pid)
+        assert marrow.WorldRead.player_slot_get(pid, 2).amount == 64
+        assert marrow.WorldRead.player_slot_get(pid, 41).amount == 0
+        let drops = marrow.sim_player_give_drops(s)
+        assert drops.len() == 1 && drops[0].count == 14
+        assert drops[0].item_hash == food && drops[0].player_id == pid
+    }
+}
+
+test "a refused drop cannot charge a player slot or a station input" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let pid = 11u32
+    let p = location(0, -9, 48, 6)
+    let _ = marrow.sim_add_player(s, pid, p.dim, p.center())
+    let food = key("minecraft:carrot")
+    marrow.sim_set_item_max_stack(s, food, 0, 64)
+    let st = new_station()
+    st.inputs[3] = sample(food, 5)
+    provide { marrow.SimHost(s) } {
+        assert save_station(p, st)
+        assert marrow.WorldWrite.player_inventory_transfer(pid, 3, food, 0, 17, 0, false).moved == 17
+        let before = read_inventory(pid, st)
+        for index in [BAR + 3, 3u64] {
+            let plan = before.snapshot()
+            let drop = plan_drop(mut plan, gesture(THROW_ONE, index))
+            assert drop == sample(food, 1)
+            marrow.sim_set_faults(s, marrow.SimFaultConfig.fail_next(marrow.SIM_FAULT_DROP_ITEM, 1))
+            assert !commit(pid, p, st, before, plan, drop)
+            assert load_station(p) == .Some(st.snapshot())
+            assert read_inventory(pid, st) == before
+            assert marrow.sim_dropped_items_ex(s).len() == 0
+        }
+    }
+}
+
+test "a refused station spill can be recovered once after replacement" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let p = location(-1, -43, 109, 68)
+    let st = new_station()
+    st.inputs[0] = sample(key("minecraft:bread"), 11)
+    st.inputs[4] = sample(key("minecraft:carrot"), 3)
+    let removed = marrow.BlockBreakCommittedEvent {
+        dim: p.dim, x: p.x, y: p.y, z: p.z, player_id: 0, state_id: 72,
+        block_hash: key(BLOCK_ID), held_item_hash: 0, held_meta_id: 0, flags: 0,
+    }
+    provide { marrow.SimHost(s) } {
+        assert remember(p, true)
+        assert save_station(p, st)
+        marrow.sim_set_faults(s, marrow.SimFaultConfig.fail_next(marrow.SIM_FAULT_DROP_ITEM, 1))
+        on_block_break_committed(removed)
+        assert load_station(p) == .Some(st.snapshot())
+        assert marrow.sim_dropped_items_ex(s).len() == 0
+        assert remember(p, true)
+        let .Some(positions) = directory(partition(p.chunk())) else { assert false; return }
+        assert positions.len() == 1 && positions[0] == p
+        on_block_break_committed(removed)
+        on_block_break_committed(removed)
+        let drops = marrow.sim_dropped_items_ex(s)
+        assert drops.len() == 2 && drops[0].dim == p.dim && drops[1].dim == p.dim
+        assert from_handle(drops[0].stack) == st.inputs[0]
+        assert from_handle(drops[1].stack) == st.inputs[4]
+        assert load_station(p) == .Some(new_station())
+        let .Some(end) = directory(partition(p.chunk())) else { assert false; return }
+        assert end.len() == 0
+    }
+}

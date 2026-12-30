@@ -162,17 +162,25 @@ pub fn transact(pid: u32, p: Position, current: Station, g: Gesture, label: str,
     true
 }
 
-// Slot 41 is owned by the player's real menu. On a normal close, return
-// the cursor through vanilla inventory order with owned overflow drops.
-// Death and disconnection are handled by the host's normal cursor cleanup.
+// Slot 41 belongs to the real menu. A give can merge into a partial
+// stack before an overflow drop is refused. Settle the exact inventory
+// credit first and offer only the remaining single stack for an owned
+// drop. Death and disconnection use the host's normal cursor cleanup.
 pub fn return_cursor(pid: u32) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
     let slot = player_index(CURSOR)
     let s = from_handle(marrow.WorldRead.player_slot_get(pid, slot))
     if !s.valid() || s.count == 0 { return }
-    let d = Delta { slot: slot, stack: s, count: -s.count.to_i64() }
-    let journal = Vec.new<Delta>()
-    if !apply_delta(pid, mut journal, d)
-        || !marrow.WorldWrite.player_give(pid, s.id, s.meta, s.count) {
-        undo(pid, journal.view_of())
+    let take = Delta { slot: slot, stack: s, count: -s.count.to_i64() }
+    let removed = -transfer(pid, take, false)
+    if removed <= 0 { return }
+    let store = Delta { slot: marrow.STORAGE_SLOT_ANY, stack: s, count: removed }
+    let left = removed - transfer(pid, store, false)
+    if left == 0 { return }
+    if left <= stack_limit(s).to_i64() && marrow.WorldWrite.player_give(pid, s.id, s.meta, left.to_u32()) {
+        return
+    }
+    let recover = Delta { slot: slot, stack: s, count: left }
+    if transfer(pid, recover, false) != left {
+        marrow.Core.log(.Error, "Culinary Station could not restore cursor overflow")
     }
 }
