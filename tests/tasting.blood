@@ -1,0 +1,36 @@
+namespace culinaryconstruct
+
+// Probe only, compiled into an isolated copy by tastings.py. Look up the live
+// registry, build actual output components and read nutrition back from them.
+priv fn check_serving(ids: [u32], qty: u32, hunger: i32, saturation: f32, grade: u32, accept: bool) -> bool
+    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Save } {
+    let stacks = [empty(); 6]
+    let parts = [absent(); 6]
+    let allowed = true
+    let i = 0u64
+    while i < INPUTS {
+        if ids[i] != 0 {
+            stacks[i] = tasting_input(ids[i])
+            if !stacks[i].valid() || stacks[i].count != 1 { return false }
+            parts[i] = ingredient(stacks[i], kitchen_rules())
+            if !fits(parts[i].role, i) { allowed = false }
+        }
+        i += 1
+    }
+    if allowed != accept { return false }
+    let order = offer(stacks, "")
+    if order.result.count != qty { return false }
+    if qty == 0 { return compose(parts) is .None && order.result == empty() }
+    let .Some(recipe) = compose(parts) else { return false }
+    let expected = if recipe.sandwich { key("culinaryconstruct:sandwich") } else { key("culinaryconstruct:food_bowl") }
+    if recipe.grade != grade || expected != order.result.id { return false }
+    let .Some(food) = marrow.WorldRead.item_food(order.result.id, order.result.meta) else { return false }
+    let delta = food.saturation - saturation
+    food.nutrition == hunger && delta > -0.0005 && delta < 0.0005
+}
+
+pub fn on_block_place() -> bool needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Data } {
+    let e = marrow.Core.event_context()
+    if e.block_hash == key(BLOCK_ID) && e.y == 220 && e.z == 4 { tasting_batch(e.x) }
+    place_during_test()
+}
