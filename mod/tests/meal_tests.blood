@@ -122,3 +122,19 @@ test "layer alignment and the brightness of mixed liquids" {
     assert mixed_color([0, 0]) == 0
     assert mixed_color([0x33EBFF]) == 0x33EBFF
 }
+
+test "a live fish stays in the bucket even if the registry assigns it nutrition" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    let ids = ["minecraft:cod_bucket", "minecraft:salmon_bucket", "minecraft:pufferfish_bucket",
+               "minecraft:tropical_fish_bucket", "minecraft:tadpole_bucket", "minecraft:axolotl_bucket"]
+    provide { marrow.SimHost(s) } {
+        for id in ids {
+            assert animal_bucket(key(id))
+            assert role_of(sample(key(id), 1)) == .Rejected
+        }
+        assert !animal_bucket(key("minecraft:water_bucket"))
+        assert !animal_bucket(key("minecraft:milk_bucket"))
+        assert !animal_bucket(key("minecraft:salmon"))
+    }
+}

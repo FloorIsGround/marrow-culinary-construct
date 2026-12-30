@@ -29,10 +29,24 @@ priv fn tagged(id: u64, tag: str) -> bool needs { marrow.Data } {
     false
 }
 
+// Some current fish buckets report food values for their contents. They
+// are live animals in containers and were refused by the station in 5.2.1.
+pub fn animal_bucket(id: u64) -> bool {
+    id == key("minecraft:cod_bucket") || id == key("minecraft:salmon_bucket")
+        || id == key("minecraft:pufferfish_bucket") || id == key("minecraft:tropical_fish_bucket")
+        || id == key("minecraft:tadpole_bucket") || id == key("minecraft:axolotl_bucket")
+}
+
 pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
     if !s.valid() { return .Rejected }
     if s.count == 0 { return .Empty }
-    if is_meal(s.id) || s.count > stack_limit(s) { return .Rejected }
+    if is_meal(s.id) || animal_bucket(s.id) { return .Rejected }
+    let .Some(details) = marrow.WorldRead.item_details_for(s.id, s.meta) else { return .Rejected }
+    let storage = marrow.ITEM_FLAG_HAS_CONTAINER | marrow.ITEM_FLAG_HAS_BUNDLE
+        | marrow.ITEM_FLAG_HAS_LOOT_TABLE | marrow.ITEM_FLAG_HAS_BLOCK_ENTITY_DATA
+    if (details.flags & storage) != 0 || s.count > details.max_stack || details.max_stack > MAX_STACK {
+        return .Rejected
+    }
     if s.meta != 0 {
         // Never consume an inventory, bundle, block entity or sealed loot.
         let unsafe_fields = marrow.CONTAINER_INFO_HAS_CONTAINER | marrow.CONTAINER_INFO_HAS_BUNDLE
@@ -44,7 +58,8 @@ pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
         // A custom remainder can carry additional stacks and data that the
         // compact food query doesn't expose. Leave such items in the pack.
         let bytes = [0u8; 1]
-        if marrow.WorldRead.component_read(s.meta, key("minecraft:use_remainder"), mut bytes) != -1 {
+        if marrow.WorldRead.component_read(s.meta, key("minecraft:use_remainder"), mut bytes) != -1
+            || marrow.WorldRead.component_read(s.meta, key("minecraft:bucket_entity_data"), mut bytes) != -1 {
             return .Rejected
         }
     }

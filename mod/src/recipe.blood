@@ -52,6 +52,22 @@ pub fn set_meal_components(mut doc: nbt.NbtDoc, meal: Meal, actions: u32,
     true
 }
 
+// A named or decorated bowl is on loan. Reuse its effective patch in the
+// one-item use remainder. Reject any patch that cannot round-trip exactly.
+priv fn vessel_patch(base: Stack) -> Option<nbt.NbtDoc> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let data = [0u8; 8192]
+    let n = marrow.WorldRead.item_components_snbt(base.id, base.meta, false, mut data)
+    if n < 1 || n.to_u64() > data.len() { return .None }
+    let .Ok(text) = try std.text.from_utf8_slice(data[0..n.to_u64()]) else { return .None }
+    let .Ok(patch) = try nbt.parse_snbt_limited(text, 16, 512) else { return .None }
+    if patch.tag_of(patch.root) != nbt.TAG_COMPOUND { return .None }
+    let check = nbt.to_snbt(patch, patch.root)
+    if marrow.WorldWrite.component_intern_snbt(0, marrow.SNBT_ITEM_COMPONENTS, check) != base.meta {
+        return .None
+    }
+    .Some(move patch)
+}
+
 pub fn offer(slots: [Stack], label: str) -> Offer
     needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
     let candidate = no_offer()
@@ -64,6 +80,14 @@ pub fn offer(slots: [Stack], label: str) -> Offer
     }
     let .Some(meal) = compose(parts) else { return candidate }
     let doc = nbt.NbtDoc.new()
+    let decoration = nbt.NO_NODE
+    if !meal.sandwich && slots[0].meta != 0 {
+        let .Some(patch) = vessel_patch(slots[0]) else { return no_offer() }
+        doc = move patch
+        decoration = doc.root
+        let root = doc.new_compound()
+        doc.root = root
+    }
     let actions = doc.new_list(nbt.TAG_COMPOUND)
     let names = Vec.new<str>()
     let words = Vec.new<str>()
@@ -103,6 +127,10 @@ pub fn offer(slots: [Stack], label: str) -> Offer
     let title = meal_name(meal, words.view_of())
     if !set_meal_components(mut doc, meal, actions, bowl, display_name(slots[0]),
                              names.view_of(), title, label, layers) { return no_offer() }
+    if decoration != nbt.NO_NODE {
+        let .Some(vessel) = doc.get_field(doc.root, "minecraft:use_remainder") else { return no_offer() }
+        if !doc.put_child(vessel, "components", decoration) { return no_offer() }
+    }
     let payload = nbt.to_snbt(doc, doc.root)
     if payload.len() > 12288 { return no_offer() }
     let meta = marrow.WorldWrite.component_intern_snbt(0, marrow.SNBT_ITEM_COMPONENTS, payload)
