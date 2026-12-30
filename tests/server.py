@@ -13,11 +13,69 @@ ERRORS = (
 )
 
 
+def dimensions(send, verify, restart):
+    """Prove identical block coordinates remain independent across unload and restart."""
+    worlds = (("overworld", "Grove", 6), ("the_nether", "Ember", 3))
+
+    def issue(world, text):
+        send(f"execute in minecraft:{world} run {text}")
+
+    def expect(world, name, condition):
+        verify(f"{name}_{world}", f"in minecraft:{world} {condition}")
+
+    for world, label, count in worlds:
+        issue(world, "forceload add 803 -517")
+        issue(world, "fill 800 94 -520 806 99 -514 stone")
+        issue(world, "fill 801 95 -519 805 98 -515 air")
+        issue(world, f"setblock 803 96 -517 {STATION}")
+        issue(world, "setblock 803 97 -517 hopper[facing=down]")
+        issue(world, f'item replace block 803 97 -517 container.0 with bread[custom_name="{label}"] {count}')
+        issue(world, "item replace block 803 97 -517 container.1 with apple")
+        issue(world, "setblock 802 96 -517 piston[facing=east]")
+        issue(world, "setblock 801 96 -517 redstone_block")
+    for world, _, _ in worlds:
+        issue(world, "data get block 803 97 -517 Items")
+        expect(world, "fed", "unless items block 803 97 -517 container.* *")
+        expect(world, "fixed", f"if block 803 96 -517 {STATION} if block 804 96 -517 air")
+        issue(world, "forceload remove 803 -517")
+    send("save-all flush")
+    for _ in range(4):
+        send("time query gametime")
+    for world, _, _ in worlds:
+        expect(world, "away", "unless loaded 803 96 -517")
+        issue(world, "forceload add 803 -517")
+        issue(world, "setblock 803 95 -517 hopper[facing=down]")
+    for world, label, count in worlds:
+        # Stop the hopper with a signal, then verify the combined counts
+        # after restart once the signal is removed.
+        issue(world, "setblock 803 95 -518 redstone_block")
+        issue(world, "data get block 803 95 -517 Items")
+        expect(world, "reloaded", f'if items block 803 95 -517 container.* bread[custom_name="{label}"]')
+    send("save-all flush")
+    restart()
+    for world, _, _ in worlds:
+        issue(world, "forceload query 803 -517")
+        expect(world, "restored", f"if block 803 96 -517 {STATION}")
+        issue(world, "setblock 803 95 -518 air")
+    for world, label, count in worlds:
+        issue(world, "data get block 803 95 -517 Items")
+        expect(
+            world,
+            "contents",
+            f'if items block 803 95 -517 container.0 bread[custom_name="{label}",count={count}] '
+            "if items block 803 95 -517 container.1 apple[count=1] "
+            "unless items block 803 95 -517 container.2 * "
+            "unless items block 803 95 -517 container.* culinaryconstruct:sandwich",
+        )
+        issue(world, "forceload remove 803 -517")
+
+
 def run():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--hosts", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mod", type=Path, default=ROOT / "mod")
+    parser.add_argument("--dimensions", action="store_true", help="use the cross-dimension unload test")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     cmd = [
@@ -64,6 +122,14 @@ def run():
         tag = f"CC_{stage}_{name}_OK"
         send(f"execute {condition} run say {tag}")
         cmd.extend([f"--{stage}-expect-log", f"] {tag}" if entity else f"[Server] {tag}"])
+
+    def restart():
+        nonlocal stage
+        stage = "restart"
+
+    if args.dimensions:
+        dimensions(send, verify, restart)
+        raise SystemExit(subprocess.call(cmd))
 
     def put(x, y, slot, stack):
         send(f"item replace block {x} {y} 1 container.{slot} with minecraft:{stack}")
@@ -119,7 +185,7 @@ def run():
         "unless items block -82 220 -97 container.* carrot",
     )
     send("save-all flush")
-    stage = "restart"
+    restart()
     send("forceload query 0 0")
     for x in (1, 4, 10):
         verify(f"station_{x}", f"if block {x} 220 1 {STATION}")
