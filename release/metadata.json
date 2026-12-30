@@ -3,7 +3,7 @@
   "module": "mod",
   "name": "Culinary Construct",
   "id": "culinary-construct",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "side": "both",
   "install": "Install on both client and server",
   "sdk": "^0.3.26",
@@ -17,15 +17,15 @@
     "Machine",
     "Save"
   ],
-  "license": "LGPL-3.0-or-later",
+  "license": "MIT AND LGPL-3.0-or-later",
   "definitions": {
     "block": 1,
     "item": 3
   },
   "upstream": "https://www.curseforge.com/minecraft/mc-mods/culinary-construct/files/4814120",
   "proof": "https://github.com/illusivesoulworks/culinaryconstruct/blob/1e33fdc4db168ba2691b8bfe4b7e3dc92d370720/LICENSE",
-  "upstream_license": "LGPL-3.0-or-later",
-  "source_commit": "d0e4efbfaf3543985838c29250b2196e157a1be2",
+  "upstream_license": "MIT AND LGPL-3.0-or-later",
+  "source_commit": "2783777b348343c5395833a74fb418e109eea714",
   "shots": [
     {
       "id": "specials",
@@ -54,6 +54,6 @@
   "summary": "Layer up to five fillings on bread, mix a potion into stew and name your own meals at the Culinary Station.",
   "use": "Place a wooden slab above a crafting table to craft the Culinary Station. Add bread or a bowl to the left slot and food to the middle row. Shift-click to make a batch.",
   "limit": "English names follow slot order. Hoppers can move the six inputs. Only players can take the result, and either mouse button takes a whole serving. Some tints may differ.",
-  "credit": "The 21 unchanged in-game textures by Illusive Soulworks are included under LGPL-3.0-or-later, with the original notice and both GNU v3 license texts.",
+  "credit": "Original clean-room Blood implementation is MIT licensed (LICENSE-MIT). The 21 unchanged in-game textures by Illusive Soulworks remain under LGPL-3.0-or-later (combined SPDX: MIT AND LGPL-3.0-or-later), with LICENSE, LICENSE-MIT, LICENSE-UPSTREAM, COPYING, COPYING.LESSER.txt and NOTICE.",
   "check": "The client crafted and named sandwiches and bowls, displayed all five sandwich heights, and verified the actual meals in ten item frames."
 }

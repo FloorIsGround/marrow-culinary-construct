@@ -2,11 +2,11 @@
   "layers": [
     {
       "kind": "code",
-      "file": "culinary-construct-0.1.0.marrow",
-      "blake3": "133a04a09302fcc6cd05c5e3f9f8f2abee1a54e802f898a135e5a8d4a715fd8a",
-      "size": 52808,
-      "entries": 26,
-      "sha256": "0de3520e3a836ba1a71b5cf70985082b27084ec068a4f3f8b4dbccf7c41dfdde"
+      "file": "culinary-construct-0.1.1.marrow",
+      "blake3": "40630e5fb3f2123851905832293802e30e236857b13720403c37286e0a239a8d",
+      "size": 53732,
+      "entries": 27,
+      "sha256": "a54cc4d02281369a1bb2e7e6c96500d5376f44a7b58f747eb25ee7841a8e9604"
     },
     {
       "kind": "assets",

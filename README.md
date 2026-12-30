@@ -5,7 +5,7 @@ Make a sandwich from whatever is in your pack, or put a potion in tonight’s st
 <!-- release-gallery -->
 ![From one filling to five, with bowls and stews on the shelf below.](docs/media/specials.png)
 
-[Download 0.1.0](https://github.com/FloorIsGround/marrow-culinary-construct/releases/tag/v0.1.0) · Install on both client and server · [Release checks](release/README.md)
+[Download 0.1.1](https://github.com/FloorIsGround/marrow-culinary-construct/releases/tag/v0.1.1) · Install on both client and server · [Release checks](release/README.md)
 
 <details>
 <summary>More gameplay screenshots</summary>
