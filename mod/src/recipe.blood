@@ -89,6 +89,16 @@ pub fn offer(slots: [Stack], label: str) -> Offer
         doc.root = root
     }
     let actions = doc.new_list(nbt.TAG_COMPOUND)
+    // In a mixed stew milk clears pre-existing effects before either
+    // potion or food effects apply, even when it occupies the last slot.
+    for input in slots {
+        if input.id == key("minecraft:milk_bucket") {
+            let clear = doc.new_compound()
+            let _ = doc.put_string(clear, "type", "minecraft:clear_all_effects")
+            if !doc.list_push(actions, clear) { return no_offer() }
+            break
+        }
+    }
     let names = Vec.new<str>()
     let words = Vec.new<str>()
     let solids = Vec.new<u32>()
@@ -107,7 +117,7 @@ pub fn offer(slots: [Stack], label: str) -> Offer
         let change = remainder(s)
         if !change.valid() || (change.count > 0 && stack_limit(change) < change.count) { return no_offer() }
         candidate.returns[i] = change
-        if !add_food_effects(mut doc, actions, s) { return no_offer() }
+        if parts[i].role != .Liquid && !add_food_effects(mut doc, actions, s) { return no_offer() }
         if i > 0 {
             let name = display_name(s)
             words.push(short_name(s, name))

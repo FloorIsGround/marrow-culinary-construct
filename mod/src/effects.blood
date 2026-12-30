@@ -48,11 +48,6 @@ priv fn add_effect(mut doc: nbt.NbtDoc, effects: u32, hash: u64, duration: i32, 
 
 pub fn add_food_effects(mut doc: nbt.NbtDoc, actions: u32, s: Stack) -> bool
     needs { marrow.WorldRead, marrow.Data } {
-    if s.id == key("minecraft:milk_bucket") {
-        let clear = doc.new_compound()
-        let _ = doc.put_string(clear, "type", "minecraft:clear_all_effects")
-        return doc.list_push(actions, clear)
-    }
     // Keep related effects on the same probability roll. A crafted meal
     // carries status effects, not the ingredient's arbitrary use action.
     let entries = [marrow.item_consume_effect_empty(); 32]
