@@ -7,6 +7,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 from cottage import gallery, specials
+from server import fleet_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 STATION = "culinaryconstruct:culinary_station"
@@ -343,8 +344,7 @@ def main():
         args.hosts,
         "--marrow-runtime",
         "0.3.26",
-        "--mod",
-        args.mod.resolve(),
+        *fleet_mod(args.mod),
         "--scenario",
         path,
         "--render",

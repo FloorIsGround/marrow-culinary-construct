@@ -8,7 +8,7 @@ import subprocess
 from argparse import ArgumentParser
 from pathlib import Path
 
-from server import ERRORS, ROOT, STATION
+from server import ERRORS, ROOT, STATION, fleet_mod
 
 HERE = Path(__file__).resolve().parent
 
@@ -97,7 +97,7 @@ def main():
     check(root != source and source not in root.parents, "Choose a separate output directory")
     root.mkdir(parents=True, exist_ok=False)
     test_mod = root / "tasting"
-    shutil.copytree(source, test_mod, ignore=shutil.ignore_patterns("tests", "content.mcnt"))
+    shutil.copytree(source, test_mod, ignore=shutil.ignore_patterns("tests"))
     world = test_mod / "src/world.blood"
     code = world.read_text()
     check(code.count("pub fn on_block_place()") == 1, "Review the block placement hook")
@@ -115,8 +115,7 @@ def main():
         root / "live",
         "--marrow-runtime",
         "0.3.26",
-        "--mod",
-        test_mod,
+        *fleet_mod(test_mod),
         "--server-cmd",
         "forceload add 0 0 31 15",
         "--cmd-delay",

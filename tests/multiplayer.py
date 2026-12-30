@@ -7,7 +7,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 from client import BOWL, ROOT, SANDWICH, STATION, strict_errors
-from server import ERRORS
+from server import ERRORS, fleet_mod
 
 
 class Peer:
@@ -856,8 +856,7 @@ def main():
         "multiplayer",
         "--marrow-runtime",
         "0.3.26",
-        "--mod",
-        args.mod.resolve(),
+        *fleet_mod(args.mod),
         "--hosts",
         args.hosts,
         "--out-dir",

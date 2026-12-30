@@ -13,6 +13,15 @@ ERRORS = (
 )
 
 
+def fleet_mod(source):
+    """Use the distributed content exactly when testing a packed module."""
+    source = source.resolve()
+    options = ["--mod", source]
+    if (source / "content.mcnt").is_file():
+        options.append("--registry-build")
+    return options
+
+
 def dimensions(send, verify, restart):
     """Prove identical block coordinates remain independent across unload and restart."""
     worlds = (("overworld", "Grove", 6), ("the_nether", "Ember", 3))
@@ -87,8 +96,7 @@ def run():
         args.hosts,
         "--marrow-runtime",
         "0.3.26",
-        "--mod",
-        str(args.mod.resolve()),
+        *fleet_mod(args.mod),
         "--out-dir",
         str(args.output.resolve()),
         "--level-type",

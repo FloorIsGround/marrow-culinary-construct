@@ -40,7 +40,7 @@ To change content definitions, edit the Blood sources, regenerate `content.mcnt`
 
 ## Live tests
 
-The Fleet commands require a configured `marrow-fleet` with runtime `0.3.26` and host IDs in `HOSTS`. Set `HOSTS` to a comma-separated selection of test hosts. Use a new output path per job. A module directory lets Fleet build for each host. To run the exact inspected binary, give `--mod` the path to the `.clot` and select hosts that match its operating system and CPU target.
+The Fleet commands require a configured `marrow-fleet` with runtime `0.3.26` and host IDs in `HOSTS`. Set `HOSTS` to a comma-separated selection of test hosts. Use a new output path per job. For a directory with `content.mcnt`, these scripts select `marrow-fleet run --registry-build`. This requires a Fleet version that supports that option. Each host compiles from the packed content with `--compile --release --no-export-content --check-sides --sandbox`. A raw source directory without `content.mcnt` uses the normal development build instead. To run the exact inspected binary, give `--mod` the path to the `.clot` and select hosts that match its operating system and CPU target.
 
 ```sh
 module=build/review/unpacked
