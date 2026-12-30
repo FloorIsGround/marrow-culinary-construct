@@ -14,7 +14,18 @@ Mod {
     side: .Both
     namespaces: ["culinaryconstruct"]
     caps: [.WorldRead, .WorldWrite, .Machine, .Save, .Net, .Hud, .Input, .Assets]
-    hooks: [.Init, .WorldLoad, .BlockPlace, .BlockBreakCommitted, .ChunkLoad, .ChunkUnload, .PortIo, .BlockInteract, .PlayerLeave, .NetC2s, .NetS2c, .Hud2d, .ItemTooltip]
+    hooks: [.Init, .WorldLoad, .BlockPlace, .BlockBreakCommitted, .ChunkLoad, .ChunkUnload, .PortIo, .BlockInteract, .ItemAction, .PlayerLeave, .NetC2s, .NetS2c, .Hud2d, .ItemTooltip]
+    item_uses: [
+        "minecraft:bucket", "minecraft:water_bucket", "minecraft:lava_bucket",
+        "minecraft:powder_snow_bucket", "minecraft:milk_bucket", "minecraft:cod_bucket",
+        "minecraft:salmon_bucket", "minecraft:pufferfish_bucket", "minecraft:tropical_fish_bucket",
+        "minecraft:axolotl_bucket", "minecraft:tadpole_bucket", "minecraft:glass_bottle",
+        "minecraft:potion", "minecraft:splash_potion", "minecraft:lingering_potion",
+        "minecraft:experience_bottle", "minecraft:ender_eye", "minecraft:ender_pearl",
+        "minecraft:wind_charge", "minecraft:snowball", "minecraft:egg", "minecraft:blue_egg",
+        "minecraft:brown_egg", "minecraft:firework_rocket", "minecraft:fishing_rod",
+        "minecraft:crossbow", "#minecraft:boats",
+    ]
     include_c_tags: true
     deps: []
 }

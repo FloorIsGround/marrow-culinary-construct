@@ -36,10 +36,15 @@ priv fn forget(mut hub: Hub, i: u64) {
     let .Ok(_) = try hub.viewers.swap_remove(i) else { return }
 }
 
+priv fn open_station(pid: u32) -> Option<Position> needs { marrow.WorldRead } {
+    let .Some(menu) = marrow.WorldRead.player_open_menu(pid) else { return .None }
+    if menu.is_vanilla_container || !menu.has_pos || menu.owner_mod_hash != key("culinary-construct")
+        || menu.screen_id != SCREEN_ID { return .None }
+    .Some(location(menu.dim, menu.x, menu.y, menu.z))
+}
+
 priv fn owns_menu(pid: u32, p: Position) -> bool needs { marrow.WorldRead } {
-    let .Some(menu) = marrow.WorldRead.player_open_menu(pid) else { return false }
-    !menu.is_vanilla_container && menu.owner_mod_hash == key("culinary-construct")
-        && menu.has_pos && menu.screen_id == SCREEN_ID && location(menu.dim, menu.x, menu.y, menu.z) == p
+    open_station(pid) == .Some(p)
 }
 
 pub fn in_reach(p: Position, v: marrow.Vec3d) -> bool {
@@ -130,13 +135,26 @@ pub fn on_player_leave() needs { marrow.Core } {
     }
 }
 
+// A client can send an air-use after a block click. Under load the second
+// packet can outlive the host's one-tick suppression window. Never pour a
+// bucket or fire a projectile through an open Culinary Station.
+pub fn on_item_action() -> bool needs { marrow.Core, marrow.WorldRead } {
+    let e = marrow.Core.event_context()
+    if e.player_id == 0 || e.face != 255 || !marrow.event_is_plain_item_use(e)
+        || marrow.event_is_synthetic(e) { return false }
+    if open_station(e.player_id) is .None { return false }
+    marrow.Core.cancel_event()
+    true
+}
+
 pub fn on_block_interact() -> bool
     needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Save, marrow.Net, marrow.Data } {
     let e = marrow.Core.event_context()
     if e.block_hash != key(BLOCK_ID) || e.player_id == 0 || marrow.event_is_synthetic(e)
-        || e.hand != 0 || ((e.flags & 1) != 0 && e.item_hash != 0) { return false }
+        || ((e.flags & 1) != 0 && e.item_hash != 0) { return false }
     let pid = e.player_id
     let p = location(e.dim, e.x, e.y, e.z)
+    if e.hand != 0 && !owns_menu(pid, p) { return false }
     if !can_use(pid, p) { return false }
     marrow.Core.cancel_event()
     let .Some(st) = load_station(p) else { return true }

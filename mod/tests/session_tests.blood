@@ -89,3 +89,51 @@ test "two viewers, crossed sessions, stale clicks and a revoked permission" {
         reset_sessions()
     }
 }
+
+test "late second-hand and plain use packets are scoped to this player's open station" {
+    let s = marrow.sim_new()
+    defer marrow.sim_close(move s)
+    marrow.sim_set_active_state_domain(s,marrow.STATE_DOMAIN_SERVER)
+    marrow.sim_set_active_mod_slot(s,1)
+    marrow.sim_set_mod_slot_id(s,1,"culinary-construct")
+    marrow.sim_set_mod_slot_id(s,2,"other-mod")
+    let p = location(0,4,70,-1)
+    let _ = marrow.sim_add_player(s,17,p.dim,p.center())
+    let _ = marrow.sim_add_player(s,19,p.dim,p.center())
+    let e = marrow.event_context_empty()
+    e.player_id = 17
+    e.item_hash = key("minecraft:water_bucket")
+    e.hook_id = 35
+    e.face = 255
+    provide { marrow.SimHost(s) } {
+        marrow.sim_set_event_context(s,e)
+        assert !on_item_action()
+        assert marrow.WorldWrite.open_screen(17,SCREEN_ID,p.dim,p.x,p.y,p.z)
+        assert on_item_action()
+        e.hand = 1
+        marrow.sim_set_event_context(s,e)
+        assert on_item_action()
+        e.player_id = 19
+        marrow.sim_set_event_context(s,e)
+        assert !on_item_action()
+        e.player_id = 17
+        e.flags = marrow.EV_FLAG_SYNTHETIC
+        marrow.sim_set_event_context(s,e)
+        assert !on_item_action()
+        e.flags = marrow.EV_FLAG_ITEM_FINISH_USE
+        marrow.sim_set_event_context(s,e)
+        assert !on_item_action()
+        e.flags = 0
+        e.face = 1
+        marrow.sim_set_event_context(s,e)
+        assert !on_item_action()
+        e.face = 255
+        marrow.sim_set_event_context(s,e)
+        assert marrow.WorldWrite.close_screen(17)
+        assert !on_item_action()
+        marrow.sim_set_active_mod_slot(s,2)
+        assert marrow.WorldWrite.open_screen(17,SCREEN_ID,p.dim,p.x,p.y,p.z)
+        marrow.sim_set_active_mod_slot(s,1)
+        assert !on_item_action()
+    }
+}
