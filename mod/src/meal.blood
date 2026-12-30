@@ -1,0 +1,216 @@
+namespace culinaryconstruct
+
+// Slot zero is a base. The five filling slots can be sparse. Slot six is
+// always a view, never a seventh place where a stack can be stored.
+pub const INPUTS: u64 = 6
+pub const RESULT: u64 = 6
+pub const MAX_STACK: u32 = 99
+
+@derive(Copy, Eq)
+pub struct Stack {
+    pub id: u64
+    pub meta: u32
+    pub count: u32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn empty() -> Stack { Stack { id: 0, meta: 0, count: 0 } }
+
+pub fn Stack.with_count(s: Stack, count: u32) -> Stack {
+    if count == 0 { return empty() }
+    Stack { id: s.id, meta: s.meta, count: count }
+}
+
+pub fn Stack.same(s: Stack, other: Stack) -> bool {
+    s.id == other.id && s.meta == other.meta
+}
+
+pub fn Stack.valid(s: Stack) -> bool {
+    if s.count == 0 { return s == empty() }
+    s.id != 0 && s.count <= MAX_STACK && s.meta != 0xFFFF_FFFF
+}
+
+@derive(Copy, Eq)
+pub enum Role { Empty, Bread, Bowl, Food, Liquid, Rejected }
+
+/// A liquid can wait in a slot while the player switches the base.
+pub fn fits(role: Role, index: u64) -> bool {
+    if index == 0 { return role is .Bread | .Bowl }
+    index < INPUTS && (role is .Bread | .Food | .Liquid)
+}
+
+@derive(Copy)
+pub struct Ingredient {
+    pub stack: Stack
+    pub role: Role
+    pub hunger: i32
+    pub saturation: f32
+}
+
+pub fn absent() -> Ingredient {
+    Ingredient { stack: empty(), role: .Empty, hunger: 0, saturation: 0.0 }
+}
+
+@derive(Copy)
+pub struct Meal {
+    pub sandwich: bool
+    pub stew: bool
+    pub grade: u32
+    pub count: u32
+    pub hunger: u32
+    pub saturation: f32
+}
+
+/// The observed grade depends on different stacks, including edible bread,
+/// and the number of fillings, excluding the base.
+pub fn quality(variety: u32, fillings: u32) -> u32 {
+    let bonus: u32 = if fillings == 1 { 1 } else { 0 }
+    let penalty: u32 = if fillings >= 4 { 1 } else { 0 }
+    std.num.clamp(variety, penalty, 4 + penalty - bonus) + bonus - penalty
+}
+
+pub fn quality_name(grade: u32) -> str {
+    match grade {
+        0 => "Disgusting",
+        1 => "Bland",
+        2 => "Average",
+        3 => "Tasty",
+        _ => "Delicious",
+    }
+}
+
+pub fn full_recipe_size(slots: [Stack]) -> u32 {
+    if slots.len() != INPUTS || slots[0].count == 0 { return 0 }
+    let n = slots[0].count
+    let found = false
+    let i = 1u64
+    while i < INPUTS {
+        if slots[i].count > 0 {
+            found = true
+            n = std.num.min(n, slots[i].count)
+        }
+        i += 1
+    }
+    if found { n } else { 0 }
+}
+
+/// Evaluate one item from every occupied slot. MC 26.4 reports saturation
+/// points, so adjust the summed points by quality and the rounded serving
+/// size. A zero-food liquid alone never creates a meal.
+@budget(max_heap_allocs: 0)
+pub fn compose(parts: [Ingredient]) -> Option<Meal> {
+    if parts.len() != INPUTS || !fits(parts[0].role, 0) { return .None }
+    let sandwich = parts[0].role == .Bread
+    let stew = false
+    let total = 0u32
+    let points = 0.0f32
+    let variety = 0u32
+    let fillings = 0u32
+    let i = 0u64
+    while i < INPUTS {
+        let p = parts[i]
+        if !p.stack.valid() { return .None }
+        if p.role == .Empty && p.stack.count == 0 {
+            i += 1
+            continue
+        }
+        if p.stack.count == 0 || !fits(p.role, i) { return .None }
+        if p.role == .Bowl {
+            i += 1
+            continue
+        }
+        if p.role == .Liquid {
+            if sandwich { return .None }
+            stew = true
+        }
+        if i > 0 { fillings += 1 }
+        let j = 0u64
+        let seen = false
+        while j < i {
+            if parts[j].stack.same(p.stack) { seen = true }
+            j += 1
+        }
+        if !seen { variety += 1 }
+        // Leave extreme component patches untouched. Bound the total
+        // before arithmetic and reject infinities and NaNs as well.
+        if p.hunger < 0 || p.hunger > 10000 || !(p.saturation >= 0.0 && p.saturation <= 100000.0) {
+            return .None
+        }
+        total += p.hunger.to_u32()
+        points += p.saturation
+        i += 1
+    }
+    if fillings == 0 || total == 0 { return .None }
+    let count = if sandwich { (total + 9) / 10 } else { 1u32 }
+    if count > 64 { return .None }
+    let hunger = (total + count - 1) / count
+    let grade = quality(variety, fillings)
+    let factor = (4 + 3 * grade).to_f32() / 10.0f32
+    .Some(Meal {
+        sandwich: sandwich, stew: stew, grade: grade, count: count, hunger: hunger,
+        saturation: points / total.to_f32() * hunger.to_f32() * factor,
+    })
+}
+
+/// Use Minecraft's text field limit of 35 UTF-16 code units. Disallow
+/// control and formatting characters, including section-sign style codes.
+pub fn valid_label(text: str) -> bool {
+    if text.len() > 105 { return false }
+    let units = 0u32
+    for cp in text.chars() {
+        if cp < 32 || cp == 127 || cp == 167 || (cp >= 0x202A && cp <= 0x202E)
+            || (cp >= 0x2066 && cp <= 0x2069) { return false }
+        units += if cp < 65536 { 1u32 } else { 2u32 }
+        if units > 35 { return false }
+    }
+    true
+}
+
+priv fn multiplier(n: u32) -> str {
+    match n {
+        2 => "Double ",
+        3 => "Triple ",
+        4 => "Quadruple ",
+        5 => "Quintuple ",
+        _ => "",
+    }
+}
+
+/// Keep the ingredient list in slot order for the tooltip. Combine repeated
+/// ingredients in the short name independently of their position in the row.
+pub fn meal_name(meal: Meal, names: [str]) -> str {
+    let caption = "".clone()
+    let words = Vec.new<str>()
+    let i = 0u64
+    while i < names.len() && i < 5 {
+        let hits = 0u32
+        let first = true
+        let j = 0u64
+        while j < names.len() && j < 5 {
+            if names[i] == names[j] {
+                hits += 1
+                if j < i { first = false }
+            }
+            j += 1
+        }
+        if first && !names[i].is_empty() {
+            words.push("${multiplier(hits)}${names[i]}")
+        }
+        i += 1
+    }
+    i = 0
+    while i < words.len() {
+        if i > 0 {
+            if i + 1 < words.len() { caption.push(", ") }
+            else if words.len() == 2 { caption.push(" and ") }
+            else { caption.push(", and ") }
+        }
+        caption.push(words[i])
+        i += 1
+    }
+    if !caption.is_empty() { caption.push(" ") }
+    if meal.sandwich { caption.push("Sandwich") }
+    else if meal.stew { caption.push("Stew") }
+    else { caption.push("Bowl of Food") }
+    caption
+}

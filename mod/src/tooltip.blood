@@ -1,0 +1,44 @@
+namespace culinaryconstruct
+
+priv fn tooltip_value(doc: nbt.NbtDoc, node: u32) -> str {
+    let name = doc.as_str(node) ?? ""
+    if name.len() > 192 { return "" }
+    for cp in name.chars() {
+        if cp < 32 || cp == 127 || cp == 167 { return "" }
+    }
+    name
+}
+
+pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.WorldRead } {
+    let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
+    if ctx.kind != marrow.TOOLTIP_KIND_LINES || !is_meal(ctx.item_hash) || ctx.meta_id == 0
+        || (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0 { return }
+    let bytes = [0u8; 6144]
+    let n = marrow.WorldRead.item_text_for(ctx.item_hash, ctx.meta_id, marrow.ITEM_TEXT_CUSTOM_DATA, 0, mut bytes)
+    if n == 0 || n.to_u64() > bytes.len() { return }
+    let text = std.text.from_utf8_lossy(bytes[0..n.to_u64()])
+    let .Ok(doc) = try nbt.parse_snbt_limited(text, 8, 128) else { return }
+    let .Some(recipe) = doc.get_field(doc.root, "culinaryconstruct:meal") else { return }
+    let .Some(quality_node) = doc.get_field(recipe, "quality") else { return }
+    let .Some(grade) = doc.as_i64(quality_node) else { return }
+    let .Some(base) = doc.get_field(recipe, "base") else { return }
+    let .Some(names) = doc.get_field(recipe, "ingredients") else { return }
+    let count = doc.list_len(names)
+    if grade < 0 || grade > 4 || count < 1 || count > 5 { return }
+    let gray = 0xAAAAAAFFu32
+    let _ = marrow.Ui.tooltip_add_line(quality_name(grade.to_u32()), 0x55FF55FF, 0)
+    let _ = marrow.Ui.tooltip_add_line(tooltip_value(doc, base), gray, 0)
+    let _ = marrow.Ui.tooltip_add_line(" ", gray, 0)
+    if (ctx.flags & marrow.TOOLTIP_FLAG_SHIFT) == 0 {
+        let _ = marrow.Ui.tooltip_add_line("Hold [Shift] for Ingredients", gray, 0)
+        return
+    }
+    let _ = marrow.Ui.tooltip_add_line("Ingredients", gray, marrow.TOOLTIP_STYLE_UNDERLINE)
+    let i = 0u32
+    while i < count {
+        if doc.list_at(names, i) is .Some(entry) {
+            let _ = marrow.Ui.tooltip_add_line(tooltip_value(doc, entry), gray, 0)
+        }
+        i += 1
+    }
+}

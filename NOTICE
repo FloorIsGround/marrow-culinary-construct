@@ -1,0 +1,30 @@
+Culinary Construct for Marrow
+Unofficial community port. No affiliation with Illusive Soulworks, Mojang
+or Microsoft.
+
+Original project by TheIllusiveC4 / Illusive Soulworks
+https://www.curseforge.com/minecraft/mc-mods/culinary-construct/files/4814120
+Forge 5.2.1+1.20.1, released 24 October 2023
+https://github.com/illusivesoulworks/culinaryconstruct
+https://github.com/illusivesoulworks/culinaryconstruct/blob/1e33fdc4db168ba2691b8bfe4b7e3dc92d370720/LICENSE
+
+The 21 original PNGs under assets/culinaryconstruct/textures are unmodified.
+Copyright (C) 2018-2022 Illusive Soulworks. LGPL-3.0-or-later.
+LICENSE-UPSTREAM preserves the project's full original notice. Its
+SpectreLib paragraph describes the upstream distribution. This port
+includes neither SpectreLib nor any Java mod code.
+
+Changes on 30 December 2026 by FloorIsGround and contributors
+Independent Blood implementation for Minecraft 26.4.1 and Marrow 0.3.26,
+new block and item models, recipe, tags, localization, station protocol,
+tests and documentation. The station computes a preview from real inputs
+and never exposes a second, unpaid meal through automation.
+
+The corresponding source, editable PNGs and build instructions are at
+https://github.com/FloorIsGround/marrow-culinary-construct
+Use the mod/ directory for development. A source pack is a ZIP archive.
+Extract its .marrow and companion assets ZIP into the same directory.
+Use the matching Blood 0.0.26 and Marrow 0.3.26 SDK and runtime to rebuild
+with "marrow fuse . --compile --release --sandbox -o ../culinary.clot".
+You can change the Blood files, edit or replace the PNGs, rebuild, and
+install your modified version on both client and server.

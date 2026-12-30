@@ -1,0 +1,97 @@
+namespace culinaryconstruct
+
+// Approximate tints measured in the GUI of 5.2.1. Each texture is shaded
+// already. The tint is a per-channel multiplier, never an opaque rectangle.
+pub fn food_tint(id: u64) -> u32 {
+    if id == key("minecraft:apple") || id == key("minecraft:golden_apple")
+        || id == key("minecraft:enchanted_golden_apple") { return 0xA73904 }
+    if id == key("minecraft:potato") || id == key("minecraft:baked_potato")
+        || id == key("minecraft:poisonous_potato") { return 0xDC7900 }
+    if id == key("minecraft:beef") || id == key("minecraft:mutton") { return 0x650E08 }
+    if id == key("minecraft:cooked_beef") || id == key("minecraft:cooked_mutton") { return 0x3C1F12 }
+    if id == key("minecraft:bread") { return 0x5A4114 }
+    if id == key("minecraft:carrot") { return 0xF55100 }
+    if id == key("minecraft:beetroot") { return 0xA11F12 }
+    if id == key("minecraft:beetroot_soup") || id == key("minecraft:mushroom_stew")
+        || id == key("minecraft:rabbit_stew") || id == key("minecraft:suspicious_stew") { return 0x2C1E04 }
+    if id == key("minecraft:chicken") || id == key("minecraft:rabbit") { return 0xBF7562 }
+    if id == key("minecraft:cod") || id == key("minecraft:cooked_cod") { return 0x98613D }
+    if id == key("minecraft:salmon") || id == key("minecraft:cooked_salmon") { return 0x914D29 }
+    if id == key("minecraft:cooked_chicken") { return 0x803E16 }
+    if id == key("minecraft:cooked_porkchop") { return 0x877037 }
+    if id == key("minecraft:cooked_rabbit") { return 0x7F401C }
+    if id == key("minecraft:cookie") { return 0x623C1B }
+    if id == key("minecraft:dried_kelp") { return 0x12110E }
+    if id == key("minecraft:glow_berries") { return 0x825B19 }
+    if id == key("minecraft:golden_carrot") { return 0x441F00 }
+    if id == key("minecraft:melon_slice") { return 0xFA1F0F }
+    if id == key("minecraft:porkchop") { return 0x733636 }
+    if id == key("minecraft:pumpkin_pie") { return 0xFF8319 }
+    if id == key("minecraft:rotten_flesh") { return 0x391C0E }
+    if id == key("minecraft:spider_eye") { return 0x3C0016 }
+    if id == key("minecraft:sweet_berries") { return 0xEB0A00 }
+    if id == key("minecraft:tropical_fish") { return 0x96410C }
+    if id == key("minecraft:honey_bottle") { return 0xFFCF1F }
+    if id == key("minecraft:pufferfish") { return 0xFFFF0B }
+    if id == key("minecraft:chorus_fruit") { return 0x521C52 }
+    if id == key("minecraft:cake") { return 0x57290F }
+    // The dedicated server doesn't need a copy of the client texture pack.
+    let pantry = [0xD77032u32, 0x65922Cu32, 0xC84119u32, 0xE9CC74u32,
+                  0xDA9141u32, 0x8D395Bu32, 0x85552Bu32, 0xABD045u32]
+    pantry[id % pantry.len()]
+}
+
+pub fn mixed_color(colors: [u32]) -> u32 {
+    if colors.len() == 0 || colors.len() > 5 { return 0xFFFFFF }
+    let r = 0u32
+    let g = 0u32
+    let b = 0u32
+    let peaks = 0u32
+    for color in colors {
+        peaks += std.num.max((color >> 16) & 255, std.num.max((color >> 8) & 255, color & 255))
+        r += (color >> 16) & 255
+        g += (color >> 8) & 255
+        b += color & 255
+    }
+    let n = colors.len().to_u32()
+    // Preserve mean brightness when combining differently coloured liquids.
+    r = r / n
+    g = g / n
+    b = b / n
+    let divisor = n * std.num.max(r, std.num.max(g, b))
+    if divisor == 0 { return 0 }
+    ((r * peaks / divisor) << 16) | ((g * peaks / divisor) << 8) | (b * peaks / divisor)
+}
+
+priv fn tinted(sprite: str, color: u32) -> marrow.ItemLayerSpec {
+    marrow.ItemLayerSpec.tinted(sprite, color | 0xFF00_0000, 0, 0)
+}
+
+pub fn layer_text(meal: Meal, solids: [u32], liquids: [u32]) -> str {
+    let n = solids.len()
+    if n == 0 || n > 5 || liquids.len() > 5 { return "" }
+    let layers = Vec.new<marrow.ItemLayerSpec>()
+    let path = "culinaryconstruct:item/sandwich"
+    let first = 0u64
+    if meal.sandwich {
+        let height = n - 1
+        layers.push(marrow.ItemLayerSpec.new("${path}/bread${height}"))
+        // Centre small fillings in the corresponding opening in the loaf.
+        first = (5 - n) / 2
+    } else {
+        path = "culinaryconstruct:item/food_bowl"
+        layers.push(marrow.ItemLayerSpec.new("minecraft:item/bowl"))
+        if meal.stew {
+            let liquid = if liquids.len() > 0 { mixed_color(liquids) } else { mixed_color(solids) }
+            layers.push(tinted("${path}/liquid_base", liquid))
+            if n >= 3 { layers.push(tinted("${path}/liquid_overflow", liquid)) }
+        }
+    }
+    let i = 0u64
+    while i < n {
+        let index = first + i
+        layers.push(tinted("${path}/layer${index}", solids[i]))
+        i += 1
+    }
+    std.text.from_utf8(marrow.encode_item_layers_text(layers.view_of())) ?? ""
+}

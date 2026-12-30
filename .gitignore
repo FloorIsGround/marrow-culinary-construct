@@ -1,0 +1,15 @@
+.blood/
+build/
+dist/
+target/
+*.clot
+*.marrow
+*.zip
+*.bmod
+*.mcnt
+*.jar
+*.class
+*.log
+*.pyc
+__pycache__/
+.DS_Store

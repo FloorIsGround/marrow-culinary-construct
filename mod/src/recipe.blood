@@ -1,0 +1,115 @@
+namespace culinaryconstruct
+
+@derive(Copy)
+pub struct Offer {
+    pub result: Stack
+    pub returns: [Stack; 6]
+}
+
+pub fn no_offer() -> Offer {
+    Offer { result: empty(), returns: [empty(); 6] }
+}
+
+priv fn compound(mut doc: nbt.NbtDoc, parent: u32, name: str) -> u32 {
+    let node = doc.new_compound()
+    let _ = doc.put_child(parent, name, node)
+    node
+}
+
+// Build the components through typed nodes. Text from a player or an item
+// is always a string value and can never change the surrounding structure.
+pub fn set_meal_components(mut doc: nbt.NbtDoc, meal: Meal, actions: u32,
+                           bowl: str, base: str, names: [str], title: str,
+                           label: str, layers: str) -> bool {
+    if names.len() < 1 || names.len() > 5 || layers.is_empty() || !valid_label(label) { return false }
+    let root = doc.root
+    let food = compound(mut doc, root, "minecraft:food")
+    let _ = doc.put_int(food, "nutrition", meal.hunger.to_i32())
+    let _ = doc.put_float(food, "saturation", meal.saturation)
+    let consume = compound(mut doc, root, "minecraft:consumable")
+    let _ = doc.put_string(consume, "sound", "minecraft:entity.generic.eat")
+    if doc.list_len(actions) > 0 {
+        let _ = doc.put_child(consume, "on_consume_effects", actions)
+    }
+    if !meal.sandwich {
+        if bowl.is_empty() { return false }
+        let vessel = compound(mut doc, root, "minecraft:use_remainder")
+        let _ = doc.put_string(vessel, "id", bowl)
+        let _ = doc.put_int(vessel, "count", 1)
+    }
+    let _ = doc.put_string(root, "minecraft:item_name", title)
+    if !label.is_empty() { let _ = doc.put_string(root, "minecraft:custom_name", label) }
+    let data = compound(mut doc, root, "minecraft:custom_data")
+    let _ = doc.put_string(data, marrow.ITEM_LAYERS_KEY, layers)
+    let recipe = compound(mut doc, data, "culinaryconstruct:meal")
+    let _ = doc.put_int(recipe, "quality", meal.grade.to_i32())
+    let _ = doc.put_string(recipe, "base", base)
+    let items = doc.new_list(nbt.TAG_STRING)
+    for name in names {
+        let entry = doc.new_string(name)
+        let _ = doc.list_push(items, entry)
+    }
+    let _ = doc.put_child(recipe, "ingredients", items)
+    true
+}
+
+pub fn offer(slots: [Stack], label: str) -> Offer
+    needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let candidate = no_offer()
+    if full_recipe_size(slots) == 0 || !valid_label(label) { return candidate }
+    let parts = [absent(); 6]
+    let i = 0u64
+    while i < INPUTS {
+        parts[i] = ingredient(slots[i])
+        i += 1
+    }
+    let .Some(meal) = compose(parts) else { return candidate }
+    let doc = nbt.NbtDoc.new()
+    let actions = doc.new_list(nbt.TAG_COMPOUND)
+    let names = Vec.new<str>()
+    let words = Vec.new<str>()
+    let solids = Vec.new<u32>()
+    let liquids = Vec.new<u32>()
+    let bowl = "minecraft:bowl"
+    if !meal.sandwich && slots[0].id != key(bowl) {
+        bowl = registry_name("minecraft:item", slots[0].id)
+    }
+    i = 0
+    while i < INPUTS {
+        let s = slots[i]
+        if s.count == 0 || parts[i].role == .Bowl {
+            i += 1
+            continue
+        }
+        let change = remainder(s)
+        if !change.valid() || (change.count > 0 && stack_limit(change) < change.count) { return no_offer() }
+        candidate.returns[i] = change
+        if !add_food_effects(mut doc, actions, s) { return no_offer() }
+        if i > 0 {
+            let name = display_name(s)
+            words.push(short_name(s, name))
+            names.push(move name)
+            if potion(s.id) {
+                let .Some(color) = add_potion(mut doc, actions, s) else { return no_offer() }
+                liquids.push(color)
+            } else if s.id == key("minecraft:milk_bucket") {
+                liquids.push(0xFFFFFF)
+            } else if parts[i].role != .Liquid {
+                solids.push(food_tint(s.id))
+            }
+        }
+        i += 1
+    }
+    let layers = layer_text(meal, solids.view_of(), liquids.view_of())
+    let title = meal_name(meal, words.view_of())
+    if !set_meal_components(mut doc, meal, actions, bowl, display_name(slots[0]),
+                             names.view_of(), title, label, layers) { return no_offer() }
+    let payload = nbt.to_snbt(doc, doc.root)
+    if payload.len() > 12288 { return no_offer() }
+    let meta = marrow.WorldWrite.component_intern_snbt(0, marrow.SNBT_ITEM_COMPONENTS, payload)
+    if meta == 0 || meta == marrow.META_ID_INVALID { return no_offer() }
+    let id = if meal.sandwich { key("culinaryconstruct:sandwich") } else { key("culinaryconstruct:food_bowl") }
+    candidate.result = Stack { id: id, meta: meta, count: meal.count }
+    if stack_limit(candidate.result) < meal.count { return no_offer() }
+    candidate
+}

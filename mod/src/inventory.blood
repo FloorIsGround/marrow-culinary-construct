@@ -1,0 +1,276 @@
+namespace culinaryconstruct
+
+// The first six slots are physical station stacks. Index 6 is a hole: no
+// action can address the preview as a stack. Player storage follows the
+// layout of the menu from top left to bottom right, then offhand and cursor.
+pub const MAIN: u64 = 7
+pub const BAR: u64 = 34
+pub const END: u64 = 43
+pub const OFFHAND: u64 = 43
+pub const CURSOR: u64 = 44
+pub const ANY: u64 = 0xFFFF_FFFF
+
+@derive(Copy, Eq)
+pub struct Grid {
+    pub cells: [Stack; 45]
+}
+
+pub fn new_grid() -> Grid { Grid { cells: [empty(); 45] } }
+
+pub fn player_index(at: u64) -> u16 {
+    if at == CURSOR { return marrow.PLAYER_INV_SLOT_CARRIED }
+    if at == OFFHAND { return 40 }
+    if at >= BAR && at < END { return (at - BAR).to_u16() }
+    if at >= MAIN && at < BAR { return (at - MAIN + 9).to_u16() }
+    0xFFFF
+}
+
+pub const LEFT: u8 = 1
+pub const RIGHT: u8 = 2
+pub const QUICK: u8 = 3
+pub const NUMBER: u8 = 4
+pub const GATHER: u8 = 5
+pub const SPLIT: u8 = 6
+pub const EACH: u8 = 7
+pub const THROW_ONE: u8 = 8
+pub const THROW_ALL: u8 = 9
+
+@derive(Copy, Eq)
+pub struct Gesture {
+    pub action: u8
+    pub index: u64
+    pub other: u64
+    pub mask: u64
+}
+
+pub fn gesture(action: u8, at: u64) -> Gesture {
+    Gesture { action: action, index: at, other: 0, mask: 0 }
+}
+
+pub fn valid_gesture(g: Gesture) -> bool {
+    if g.action < LEFT || g.action > THROW_ALL { return false }
+    if g.index >= END && !(g.index == CURSOR && (g.action == THROW_ONE || g.action == THROW_ALL)) {
+        return false
+    }
+    if g.index == RESULT && g.action != LEFT && g.action != RIGHT && g.action != QUICK
+        && g.action != NUMBER { return false }
+    if g.action == NUMBER {
+        if g.other < BAR || g.other > OFFHAND || g.other == g.index { return false }
+    } else if g.other != 0 { return false }
+    if g.action == SPLIT || g.action == EACH {
+        return g.mask != 0 && (g.mask >> END) == 0 && (g.mask & (1u64 << RESULT)) == 0
+    }
+    g.mask == 0
+}
+
+priv fn room(slot: Stack, incoming: Stack, limit: u32) -> u32 {
+    if limit > MAX_STACK || slot.count >= limit || (slot.count != 0 && !slot.same(incoming)) { return 0 }
+    limit - slot.count
+}
+
+priv fn put(mut cells: [Stack], at: u64, incoming: Stack, amount: u32, limit: u32) -> u32 {
+    let n = std.num.min(room(cells[at], incoming, limit), amount)
+    if n > 0 { cells[at] = incoming.with_count(cells[at].count + n) }
+    n
+}
+
+/// Shared by quick-move and hopper/port insertion. Prefer the base for bread
+/// even when a compatible stack is already present among the fillings.
+pub fn insert_inputs(mut cells: [Stack], target: u64, incoming: Stack,
+                     amount: u32, role: Role, limit: u32) -> u32 {
+    if cells.len() < INPUTS || !incoming.valid() || incoming.count == 0 || amount == 0 { return 0 }
+    if target != ANY {
+        if target >= INPUTS || !fits(role, target) { return 0 }
+        return put(mut cells, target, incoming, amount, limit)
+    }
+    let moved = 0u32
+    if fits(role, 0) { moved = put(mut cells, 0, incoming, amount, limit) }
+    if !fits(role, 1) { return moved }
+    let pass = 0u32
+    while pass < 2 && moved < amount {
+        let i = 1u64
+        while i < INPUTS && moved < amount {
+            if (cells[i].count == 0) == (pass == 1) {
+                moved += put(mut cells, i, incoming, amount - moved, limit)
+            }
+            i += 1
+        }
+        pass += 1
+    }
+    moved
+}
+
+pub fn extract_inputs(mut cells: [Stack], target: u64, wanted: Stack, amount: u32) -> u32 {
+    if cells.len() < INPUTS || !wanted.valid() || wanted.count == 0 { return 0 }
+    let moved = 0u32
+    let i = 0u64
+    while i < INPUTS && moved < amount {
+        let from = cells[i]
+        if (target == ANY || target == i) && from.same(wanted) {
+            let n = std.num.min(amount - moved, from.count)
+            cells[i] = from.with_count(from.count - n)
+            moved += n
+        }
+        i += 1
+    }
+    moved
+}
+
+// Reverse menu order for quick-move from the station. For a container
+// return use vanilla inventory order, starting at the left of the hotbar.
+pub fn stow(mut grid: Grid, stack: Stack, limit: u32, reverse: bool) -> u32 {
+    if !stack.valid() || stack.count == 0 { return 0 }
+    let moved = 0u32
+    let pass = 0u32
+    while pass < 2 && moved < stack.count {
+        let i = 0u64
+        while i < 36 && moved < stack.count {
+            let at = if reverse { END - 1 - i } else if i < 9 { BAR + i } else { MAIN + i - 9 }
+            if (grid.cells[at].count == 0) == (pass == 1) {
+                moved += put(mut grid.cells, at, stack, stack.count - moved, limit)
+            }
+            i += 1
+        }
+        pass += 1
+    }
+    moved
+}
+
+pub fn gesture_source(grid: Grid, g: Gesture) -> Stack {
+    if !valid_gesture(g) { return empty() }
+    if g.action == NUMBER { return grid.cells[g.other] }
+    if g.action == QUICK { return grid.cells[g.index] }
+    grid.cells[CURSOR]
+}
+
+priv fn distribute(mut grid: Grid, g: Gesture, role: Role, limit: u32) -> bool {
+    let carry = grid.cells[CURSOR]
+    if carry.count == 0 { return false }
+    let eligible = 0u64
+    let targets = 0u32
+    let i = 0u64
+    while i < END && targets < carry.count {
+        if (g.mask & (1u64 << i)) != 0 && (i >= MAIN || fits(role, i))
+            && room(grid.cells[i], carry, limit) > 0 {
+            eligible |= 1u64 << i
+            targets += 1
+        }
+        i += 1
+    }
+    if targets == 0 { return false }
+    let portion = if g.action == EACH { 1u32 } else { carry.count / targets }
+    let moved = 0u32
+    i = 0
+    while i < END {
+        if (eligible & (1u64 << i)) != 0 { moved += put(mut grid.cells, i, carry, portion, limit) }
+        i += 1
+    }
+    grid.cells[CURSOR] = carry.with_count(carry.count - moved)
+    moved != 0
+}
+
+priv fn gather(mut grid: Grid, limit: u32) -> bool {
+    let carry = grid.cells[CURSOR]
+    if carry.count == 0 || carry.count >= limit || limit > MAX_STACK { return false }
+    let count = carry.count
+    let i = 0u64
+    while i < END && count < limit {
+        let s = grid.cells[i]
+        if i != RESULT && s.same(carry) {
+            let n = std.num.min(s.count, limit - count)
+            count += n
+            grid.cells[i] = s.with_count(s.count - n)
+        }
+        i += 1
+    }
+    grid.cells[CURSOR] = carry.with_count(count)
+    count > carry.count
+}
+
+/// Apply to a private copy only. The caller supplies the role and capacity
+/// of gesture_source as read from the live server.
+pub fn move_items(mut grid: Grid, g: Gesture, role: Role, limit: u32) -> bool {
+    if !valid_gesture(g) || g.index == RESULT || g.action >= THROW_ONE { return false }
+    let at = g.index
+    let slot = grid.cells[at]
+    let carry = grid.cells[CURSOR]
+    let source = gesture_source(grid, g)
+    if !slot.valid() || !carry.valid() || !source.valid() || source.count > limit || limit > MAX_STACK {
+        return false
+    }
+    if g.action == SPLIT || g.action == EACH { return distribute(mut grid, g, role, limit) }
+    if g.action == GATHER { return gather(mut grid, limit) }
+    if g.action == QUICK {
+        if slot.count == 0 { return false }
+        let amount = if at < INPUTS {
+            stow(mut grid, slot, limit, true)
+        } else {
+            insert_inputs(mut grid.cells, ANY, slot, slot.count, role, limit)
+        }
+        grid.cells[at] = slot.with_count(slot.count - amount)
+        return amount > 0
+    }
+    if at < INPUTS && source.count > 0 && !fits(role, at) { return false }
+    if g.action == NUMBER {
+        if carry.count != 0 || slot == source { return false }
+        grid.cells[at] = source
+        grid.cells[g.other] = slot
+        return true
+    }
+    if carry.count == 0 {
+        let n = if g.action == RIGHT { (slot.count + 1) / 2 } else { slot.count }
+        grid.cells[CURSOR] = slot.with_count(n)
+        grid.cells[at] = slot.with_count(slot.count - n)
+        return n > 0
+    }
+    if slot.count > 0 && !slot.same(carry) {
+        grid.cells[at] = carry
+        grid.cells[CURSOR] = slot
+        return true
+    }
+    let amount = if g.action == RIGHT { 1u32 } else { carry.count }
+    let moved = put(mut grid.cells, at, carry, amount, limit)
+    grid.cells[CURSOR] = carry.with_count(carry.count - moved)
+    moved > 0
+}
+
+pub fn plan_drop(mut grid: Grid, g: Gesture) -> Stack {
+    if !valid_gesture(g) || g.action < THROW_ONE { return empty() }
+    let s = grid.cells[g.index]
+    if g.index != CURSOR && grid.cells[CURSOR].count != 0 { return empty() }
+    if !s.valid() || s.count == 0 { return empty() }
+    let n = if g.action == THROW_ONE { 1u32 } else { s.count }
+    grid.cells[g.index] = s.with_count(s.count - n)
+    s.with_count(n)
+}
+
+/// Reserve space for the complete output and every container before
+/// charging a single item. A secondary click buys a complete serving too.
+pub fn craft_one(mut grid: Grid, g: Gesture, order: Offer, limits: [u32]) -> bool {
+    if g.index != RESULT || !valid_gesture(g) || limits.len() != INPUTS
+        || !order.result.valid() || order.result.count == 0 || order.result.count > 64
+        || full_recipe_size(grid.cells[0..INPUTS]) == 0 { return false }
+    let plan = grid
+    if g.action == QUICK {
+        if stow(mut plan, order.result, 64, true) != order.result.count { return false }
+    } else {
+        let target = if g.action == NUMBER { g.other } else { CURSOR }
+        if g.action == NUMBER && grid.cells[CURSOR].count != 0 { return false }
+        if put(mut plan.cells, target, order.result, order.result.count, 64) != order.result.count {
+            return false
+        }
+    }
+    let i = 0u64
+    while i < INPUTS {
+        let cost = plan.cells[i]
+        if !cost.valid() { return false }
+        if cost.count > 0 {
+            let change = order.returns[i]
+            if !change.valid() || stow(mut plan, change, limits[i], false) != change.count { return false }
+            plan.cells[i] = cost.with_count(cost.count - 1)
+        }
+        i += 1
+    }
+    grid = plan
+    true
+}

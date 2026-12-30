@@ -1,0 +1,9 @@
+{
+  "model": {
+    "type": "marrow:layered_item",
+    "default_layers": [
+      { "sprite": "culinaryconstruct:item/sandwich/bread0" },
+      { "sprite": "culinaryconstruct:item/sandwich/layer2", "tint": "#ffaf2623" }
+    ]
+  }
+}

@@ -1,0 +1,164 @@
+namespace culinaryconstruct
+
+priv fn mass(grid: Grid, kind: Stack) -> u32 {
+    let amount = 0u32
+    for s in grid.cells {
+        if s.same(kind) { amount += s.count }
+    }
+    amount
+}
+
+priv fn order_with_containers() -> Offer {
+    let order = no_offer()
+    order.result = Stack { id: 13, meta: 7, count: 3 }
+    order.returns[1] = sample(9, 1)
+    order.returns[2] = sample(9, 1)
+    order
+}
+
+test "two clicks, split placement and no ingredient smuggling through number keys" {
+    let grid = new_grid()
+    grid.cells[BAR] = sample(2, 9)
+    assert move_items(mut grid, gesture(RIGHT, BAR), .Empty, 0)
+    assert grid.cells[CURSOR].count == 5 && grid.cells[BAR].count == 4
+    assert !move_items(mut grid, gesture(LEFT, 0), .Food, 64)
+    assert move_items(mut grid, gesture(RIGHT, 1), .Food, 64)
+    assert grid.cells[CURSOR].count == 4 && grid.cells[1].count == 1
+    assert move_items(mut grid, gesture(LEFT, 3), .Food, 64)
+    let swap = gesture(NUMBER, 0)
+    swap.other = BAR
+    assert !move_items(mut grid, swap, .Food, 64)
+    assert move_items(mut grid, gesture(QUICK, 3), .Food, 64)
+    assert grid.cells[BAR].count == 8
+    assert !move_items(mut grid, gesture(LEFT, RESULT), .Bread, 64)
+    assert mass(grid, sample(2, 1)) == 9
+}
+
+test "quick-move fills the base first, merges identical components, then spills to a filling" {
+    let grid = new_grid()
+    grid.cells[0] = sample(1, 62)
+    grid.cells[3] = sample(1, 63)
+    grid.cells[4] = Stack { id: 1, meta: 8, count: 10 }
+    grid.cells[MAIN] = sample(1, 8)
+    assert move_items(mut grid, gesture(QUICK, MAIN), .Bread, 64)
+    assert grid.cells[0].count == 64 && grid.cells[3].count == 64
+    assert grid.cells[4].count == 10 && grid.cells[1].count == 5
+    assert grid.cells[MAIN] == empty()
+    grid.cells[BAR] = sample(3, 5)
+    assert !move_items(mut grid, gesture(QUICK, BAR), .Bowl, 64)
+    assert grid.cells[BAR].count == 5
+}
+
+test "drag splits over eligible slots only, gather keeps components separate" {
+    let grid = new_grid()
+    grid.cells[CURSOR] = sample(1, 13)
+    grid.cells[2] = Stack { id: 1, meta: 2, count: 10 }
+    let split = gesture(SPLIT, 1)
+    split.mask = 31
+    assert move_items(mut grid, split, .Food, 64)
+    assert grid.cells[1].count == 4 && grid.cells[3].count == 4 && grid.cells[4].count == 4
+    assert grid.cells[CURSOR].count == 1 && grid.cells[0] == empty()
+    assert move_items(mut grid, gesture(GATHER, 1), .Food, 64)
+    assert grid.cells[CURSOR].count == 13 && grid.cells[2].count == 10
+    split.action = EACH
+    split.mask = 0x3E
+    assert move_items(mut grid, split, .Food, 64)
+    assert grid.cells[CURSOR].count == 9 && grid.cells[5].count == 1
+    split.mask |= 1u64 << RESULT
+    assert !move_items(mut grid, split, .Food, 64)
+}
+
+test "both buttons buy complete servings, with two paid bottle returns per craft" {
+    let grid = new_grid()
+    let order = order_with_containers()
+    grid.cells[0] = sample(1, 3)
+    grid.cells[1] = sample(2, 2)
+    grid.cells[2] = sample(3, 2)
+    let limits = [64u32; 6]
+    assert full_recipe_size(grid.cells[0..6]) == 2
+    assert craft_one(mut grid, gesture(RIGHT, RESULT), order, limits)
+    assert grid.cells[CURSOR].count == 3 && grid.cells[BAR].count == 2
+    assert craft_one(mut grid, gesture(LEFT, RESULT), order, limits)
+    assert grid.cells[CURSOR].count == 6 && grid.cells[BAR].count == 4
+    assert grid.cells[0].count == 1 && grid.cells[1] == empty() && grid.cells[2] == empty()
+    assert !craft_one(mut grid, gesture(LEFT, RESULT), order, limits)
+    assert grid.cells[RESULT] == empty()
+}
+
+test "partial space or no room for all containers leaves every stack unchanged" {
+    let grid = new_grid()
+    let order = order_with_containers()
+    grid.cells[0] = sample(1, 4)
+    grid.cells[1] = sample(2, 1)
+    grid.cells[2] = sample(2, 1)
+    let i = MAIN
+    while i < END {
+        grid.cells[i] = sample(5, 64)
+        i += 1
+    }
+    grid.cells[BAR] = sample(9, 63)
+    grid.cells[END - 1] = order.result.with_count(62)
+    let limits = [64u32; 6]
+    let before = grid
+    assert !craft_one(mut grid, gesture(QUICK, RESULT), order, limits)
+    assert grid == before
+    assert !craft_one(mut grid, gesture(LEFT, RESULT), order, limits)
+    assert grid == before
+    grid.cells[BAR].count = 62
+    grid.cells[END - 1].count = 61
+    assert craft_one(mut grid, gesture(QUICK, RESULT), order, limits)
+    assert grid.cells[BAR].count == 64 && grid.cells[END - 1].count == 64
+    assert grid.cells[1] == empty() && grid.cells[2] == empty()
+    assert grid.cells[0].count == 3
+}
+
+test "no port targets the preview or creates duplicate component-bearing items" {
+    let cells = [empty(); 7]
+    let potion = Stack { id: 42, meta: 14, count: 1 }
+    let wrong = Stack { id: 42, meta: 15, count: 1 }
+    assert insert_inputs(mut cells, 0, potion, 1, .Liquid, 1) == 0
+    assert insert_inputs(mut cells, RESULT, potion, 1, .Liquid, 1) == 0
+    assert insert_inputs(mut cells, ANY, potion, 9999, .Liquid, 1) == 5
+    assert extract_inputs(mut cells, ANY, wrong, 1) == 0
+    cells[RESULT] = potion
+    assert extract_inputs(mut cells, RESULT, potion, 1) == 0
+    assert extract_inputs(mut cells, 2, potion, 54) == 1
+    assert extract_inputs(mut cells, ANY, potion, 54) == 4
+    assert extract_inputs(mut cells, ANY, potion, 1) == 0
+    assert cells[RESULT] == potion
+}
+
+test "adversarial gestures conserve every item and distinct component identity" {
+    let grid = new_grid()
+    let types = [sample(1, 1), sample(2, 1), Stack { id: 2, meta: 7, count: 1 }, sample(3, 1)]
+    let i = MAIN
+    while i < END {
+        grid.cells[i] = types[i % 4].with_count((i % 17 + 1).to_u32())
+        i += 1
+    }
+    let original = grid
+    let seed = 4379u64
+    i = 0
+    while i < 12000 {
+        seed = (seed * 48271) % 2147483647
+        let g = gesture((seed % 7 + 1).to_u8(), (seed / 7) % END)
+        if g.action == NUMBER { g.other = BAR + ((seed / 301) % 10) }
+        if g.action == SPLIT || g.action == EACH { g.mask = (seed << (i % 12)) & 0x7FFFFFFFFBF }
+        let src = gesture_source(grid, g)
+        let role: Role = if src.id == 1 { .Bread } else if src.id == 2 { .Food } else { .Rejected }
+        let limit: u32 = if src.id == 2 { 17 } else { 64 }
+        let prior = grid
+        if !move_items(mut grid, g, role, limit) { assert prior == grid }
+        assert grid.cells[RESULT] == empty()
+        assert grid.cells[0].id == 0 || grid.cells[0].id == 1
+        if i % 17 == 0 {
+            for s in grid.cells {
+                assert s.valid() && s.count <= 64
+                if s.id == 2 { assert s.count <= 17 }
+            }
+            for kind in types { assert mass(grid, kind) == mass(original, kind) }
+        }
+        i += 1
+    }
+    for kind in types { assert mass(grid, kind) == mass(original, kind) }
+}

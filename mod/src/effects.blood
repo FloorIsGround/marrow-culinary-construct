@@ -1,0 +1,125 @@
+namespace culinaryconstruct
+
+// Resolve names from the active registry. No fixed numeric potion or effect IDs.
+pub fn registry_name(registry: str, wanted: u64) -> str needs { marrow.Data } {
+    let probe = [0u8; 1]
+    let size = marrow.Data.registry_ids(key(registry), mut probe)
+    if wanted == 0 || size < 1 || size > 262144 { return "" }
+    let bytes = Vec.filled<u8>(size.to_u64(), 0)
+    let got = marrow.Data.registry_ids(key(registry), mut bytes.view_of_mut())
+    if got != size { return "" }
+    let start = 0u64
+    let i = 0u64
+    while i <= bytes.len() {
+        if i == bytes.len() || bytes[i] == '\n' {
+            let raw = bytes.view_of()[start..i]
+            if std.hash.xxh64(raw, 0) == wanted { return std.text.from_utf8_lossy(raw) }
+            start = i + 1
+        }
+        i += 1
+    }
+    ""
+}
+
+priv fn effect_group(mut doc: nbt.NbtDoc, actions: u32, probability: f32) -> u32 {
+    let group = doc.new_compound()
+    let effects = doc.new_list(nbt.TAG_COMPOUND)
+    let _ = doc.put_string(group, "type", "minecraft:apply_effects")
+    if probability < 1.0 { let _ = doc.put_float(group, "probability", probability) }
+    let _ = doc.put_child(group, "effects", effects)
+    let _ = doc.list_push(actions, group)
+    effects
+}
+
+priv fn add_effect(mut doc: nbt.NbtDoc, effects: u32, hash: u64, duration: i32, amp: i32,
+                   visible: bool, ambient: bool, icon: bool) -> bool needs { marrow.Data } {
+    if duration < -1 || amp < 0 || amp > 255 { return false }
+    let id = registry_name("minecraft:mob_effect", hash)
+    if id.is_empty() { return false }
+    let node = doc.new_compound()
+    let _ = doc.put_string(node, "id", id)
+    let _ = doc.put_int(node, "duration", duration)
+    let _ = doc.put_int(node, "amplifier", amp)
+    if !visible { let _ = doc.put_byte(node, "show_particles", 0) }
+    if ambient { let _ = doc.put_byte(node, "ambient", 1) }
+    let _ = doc.put_byte(node, "show_icon", if icon { 1i8 } else { 0i8 })
+    doc.list_push(effects, node)
+}
+
+pub fn add_food_effects(mut doc: nbt.NbtDoc, actions: u32, s: Stack) -> bool
+    needs { marrow.WorldRead, marrow.Data } {
+    if s.id == key("minecraft:milk_bucket") {
+        let clear = doc.new_compound()
+        let _ = doc.put_string(clear, "type", "minecraft:clear_all_effects")
+        return doc.list_push(actions, clear)
+    }
+    // Keep related effects on the same probability roll. A crafted meal
+    // carries status effects, not the ingredient's arbitrary use action.
+    let entries = [marrow.item_consume_effect_empty(); 32]
+    let count = marrow.WorldRead.item_consume_effects(s.id, s.meta, mut entries)
+    if count.to_u64() > entries.len() { return false }
+    let effects = nbt.NO_NODE
+    let i = 0u64
+    while i < count.to_u64() {
+        let e = entries[i]
+        if i == 0 || entries[i - 1].group_index != e.group_index {
+            if !(e.probability >= 0.0 && e.probability <= 1.0) { return false }
+            effects = effect_group(mut doc, actions, e.probability)
+        }
+        if !add_effect(mut doc, effects, e.effect_hash, e.duration_ticks, e.amplifier.to_i32(),
+                       true, false, true) { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn custom_potion_color(s: Stack) -> Option<u32> needs { marrow.WorldRead } {
+    if s.meta == 0 { return .None }
+    let bytes = [0u8; 4096]
+    let n = marrow.WorldRead.item_components_snbt(s.id, s.meta, false, mut bytes)
+    if n < 1 || n.to_u64() > bytes.len() { return .None }
+    let raw = std.text.from_utf8_lossy(bytes[0..n.to_u64()])
+    if (try nbt.parse_snbt_limited(raw, 16, 512)) is .Ok(doc) {
+        let contents = doc.get_field(doc.root, "minecraft:potion_contents") ?? nbt.NO_NODE
+        let color = doc.get_field(contents, "custom_color") ?? nbt.NO_NODE
+        if doc.as_i64(color) is .Some(value) { return .Some(value.to_u32() & 0xFFFFFF) }
+    }
+    .None
+}
+
+pub fn add_potion(mut doc: nbt.NbtDoc, actions: u32, s: Stack) -> Option<u32>
+    needs { marrow.WorldRead, marrow.Data } {
+    let entries = [marrow.entity_effect_empty(); 33]
+    let count = marrow.WorldRead.item_potion_effects(s.id, s.meta, mut entries)
+    if count > 32 { return .None }
+    let effects = if count > 0 { effect_group(mut doc, actions, 1.0) } else { nbt.NO_NODE }
+    let i = 0u64
+    let r = 0u32
+    let g = 0u32
+    let b = 0u32
+    let total = 0u32
+    while i < count.to_u64() {
+        let e = entries[i]
+        let visible = (e.flags & marrow.ENTITY_EFFECT_FLAG_VISIBLE) != 0
+        let ambient = (e.flags & marrow.ENTITY_EFFECT_FLAG_AMBIENT) != 0
+        let icon = (e.flags & marrow.ENTITY_EFFECT_FLAG_SHOW_ICON) != 0
+        if !add_effect(mut doc, effects, e.effect_hash, e.duration_ticks, e.amplifier,
+                       visible, ambient, icon) { return .None }
+        if visible && marrow.Data.effect_info(e.effect_hash) is .Some(info) {
+            let w = e.amplifier.to_u32() + 1
+            r += (info.color >> 24) * w
+            g += ((info.color >> 16) & 255) * w
+            b += ((info.color >> 8) & 255) * w
+            total += w
+        }
+        i += 1
+    }
+    if custom_potion_color(s) is .Some(color) { return .Some(color) }
+    if total == 0 {
+        if marrow.WorldRead.item_details_for(s.id, s.meta) is .Some(info) {
+            if info.potion_hash == 0 { return .Some(0xF800F8) }
+        }
+        return .Some(0x385DC6)
+    }
+    .Some(((r / total) << 16) | ((g / total) << 8) | (b / total))
+}

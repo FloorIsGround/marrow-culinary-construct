@@ -1,0 +1,45 @@
+namespace culinaryconstruct
+
+pub fn key(id: str) -> u64 { std.hash.xxh64(id, 0u64) }
+
+pub const NS: str = "culinaryconstruct"
+pub const STATION: str = "culinary_station"
+pub const SANDWICH: str = "sandwich"
+pub const BOWL: str = "food_bowl"
+
+priv fn item(kind: u8, limit: u16) -> content.ItemDef {
+    // Nutrition lives on each crafted stack. Unconfigured items have no use action.
+    content.ItemDef {
+        id_hash: 0, name_off: 0, name_len: 0, max_stack: limit,
+        category: kind, rarity: content.RARITY_COMMON, durability: 0,
+        attack_dmg: 0.0, attack_speed: 0.0, mining_speed: 0.0, harvest_tier: 0,
+        enchantability: 0, armor_slot: content.ARMOR_NONE, armor_pts: 0.0,
+        toughness: 0.0, knockback_res: 0.0, energy_cap: 0, nutrition: 0,
+        saturation: 0.0, flags: 0, block_id: 0, model_id: 0,
+        tab_id: if kind == content.ITEM_BLOCK_ITEM { content.CREATIVE_TAB_UNASSIGNED } else { content.CREATIVE_TAB_HIDDEN },
+    }
+}
+
+pub fn register_content(mut pack: content.ContentPackBuilder) {
+    let block = content.BlockDef {
+        id_hash: 0, name_off: 0, name_len: 0,
+        hardness: 2.5, blast_res: 2.5, light_level: 0,
+        min_tool_tier: content.TOOL_TIER_HAND, tool_kind_mask: content.TOOL_AXE,
+        render_layer: content.RENDER_SOLID,
+        flags: content.BLK_TICKLESS | content.BLK_OPAQUE | content.BLK_DROPS_SELF,
+        state_bits: 0, model_id: 0, loot_table_id: 0,
+        map_color: 0xFF8F7748,
+    }
+    pack.add_block_with_sound(NS, STATION, block, .Wood)
+    let traits = content.block_extras_default()
+    traits.flags = content.MBLX_INSTRUMENT_BASS
+    traits.push_reaction = content.PUSH_IMMOVEABLE
+    let _ = pack.set_block_extras(NS, STATION, traits)
+    pack.add_item(NS, STATION, item(content.ITEM_BLOCK_ITEM, 64))
+    pack.add_item(NS, SANDWICH, item(content.ITEM_PLAIN, 64))
+    pack.add_item(NS, BOWL, item(content.ITEM_PLAIN, 64))
+}
+
+pub fn on_init() needs { marrow.Core } {
+    marrow.Core.log(.Info, "Culinary Station ready")
+}

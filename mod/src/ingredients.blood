@@ -1,0 +1,125 @@
+namespace culinaryconstruct
+
+pub fn is_meal(id: u64) -> bool {
+    id == key("culinaryconstruct:sandwich") || id == key("culinaryconstruct:food_bowl")
+}
+
+pub fn potion(id: u64) -> bool {
+    id == key("minecraft:potion") || id == key("minecraft:splash_potion")
+        || id == key("minecraft:lingering_potion")
+}
+
+pub fn stack_limit(stack: Stack) -> u32 needs { marrow.WorldRead } {
+    if !stack.valid() || stack.id == 0 { return 0 }
+    if marrow.WorldRead.item_details_for(stack.id, stack.meta) is .Some(info) {
+        if info.max_stack <= MAX_STACK { return info.max_stack }
+    }
+    0
+}
+
+priv fn tagged(id: u64, tag: str) -> bool needs { marrow.Data } {
+    let items = [0u64; 128]
+    let size = marrow.Data.resolved_tag_entries(marrow.TAG_KIND_ITEM, key(tag), mut items)
+    if size <= 0 { return false }
+    let i = 0u64
+    while i < std.num.min(size.to_u64(), items.len()) {
+        if items[i] == id { return true }
+        i += 1
+    }
+    false
+}
+
+pub fn role_of(s: Stack) -> Role needs { marrow.WorldRead, marrow.Data } {
+    if !s.valid() { return .Rejected }
+    if s.count == 0 { return .Empty }
+    if is_meal(s.id) || s.count > stack_limit(s) { return .Rejected }
+    if s.meta != 0 {
+        // Never consume an inventory, bundle, block entity or sealed loot.
+        let unsafe_fields = marrow.CONTAINER_INFO_HAS_CONTAINER | marrow.CONTAINER_INFO_HAS_BUNDLE
+            | marrow.CONTAINER_INFO_HAS_LOOT_TABLE | marrow.CONTAINER_INFO_HAS_BLOCK_ENTITY_DATA
+            | marrow.CONTAINER_INFO_TRUNCATED
+        if marrow.WorldRead.item_container_info(s.meta) is .Some(info) {
+            if (info.flags & unsafe_fields) != 0 { return .Rejected }
+        }
+        // A custom remainder can carry additional stacks and data that the
+        // compact food query doesn't expose. Leave such items in the pack.
+        let bytes = [0u8; 1]
+        if marrow.WorldRead.component_read(s.meta, key("minecraft:use_remainder"), mut bytes) != -1 {
+            return .Rejected
+        }
+    }
+    if s.id == key("minecraft:bowl") { return .Bowl }
+    if s.id == key("minecraft:water_bucket") || s.id == key("minecraft:milk_bucket") || potion(s.id) {
+        return .Liquid
+    }
+    if s.id == key("minecraft:cake") { return .Food }
+    if tagged(s.id, "culinaryconstruct:bowls") { return .Bowl }
+    if marrow.WorldRead.item_food(s.id, s.meta) is .Some(food) {
+        if (food.flags & marrow.FOOD_FLAG_HAS_FOOD) != 0
+            && (food.flags & marrow.FOOD_FLAG_EFFECTS_TRUNCATED) == 0 {
+            if s.id == key("minecraft:bread") || tagged(s.id, "culinaryconstruct:breads") { return .Bread }
+            return .Food
+        }
+    }
+    .Rejected
+}
+
+pub fn ingredient(s: Stack) -> Ingredient needs { marrow.WorldRead, marrow.Data } {
+    let role = role_of(s)
+    let part = Ingredient { stack: s, role: role, hunger: 0, saturation: 0.0 }
+    if role is .Bread | .Food {
+        if s.id == key("minecraft:cake") {
+            part.hunger = 14
+            part.saturation = 5.6
+        } else if s.id != key("minecraft:suspicious_stew") {
+            if marrow.WorldRead.item_food(s.id, s.meta) is .Some(food) {
+                part.hunger = food.nutrition
+                part.saturation = food.saturation
+            } else { part.role = .Rejected }
+        }
+    }
+    part
+}
+
+pub fn remainder(s: Stack) -> Stack needs { marrow.WorldRead } {
+    let repair = [0u64; 1]
+    if marrow.WorldRead.item_craft_props(s.id, s.meta, mut repair) is .Some(props) {
+        if props.craft_remainder_hash != 0 && props.craft_remainder_count > 0 {
+            return Stack { id: props.craft_remainder_hash, meta: props.craft_remainder_meta_id,
+                           count: props.craft_remainder_count.to_u32() }
+        }
+    }
+    let id = 0u64
+    if potion(s.id) || s.id == key("minecraft:honey_bottle") { id = key("minecraft:glass_bottle") }
+    else if s.id == key("minecraft:milk_bucket") || s.id == key("minecraft:water_bucket") {
+        id = key("minecraft:bucket")
+    } else if s.id == key("minecraft:rabbit_stew") || s.id == key("minecraft:suspicious_stew")
+        || s.id == key("minecraft:beetroot_soup") || s.id == key("minecraft:mushroom_stew") {
+        id = key("minecraft:bowl")
+    } else if marrow.WorldRead.item_food(s.id, s.meta) is .Some(food) {
+        id = food.use_remainder_hash
+    }
+    if id == 0 { return empty() }
+    Stack { id: id, meta: 0, count: 1 }
+}
+
+pub fn display_name(s: Stack) -> str needs { marrow.WorldRead } {
+    let bytes = [0u8; 192]
+    let meta = if potion(s.id) { s.meta } else { 0u32 }
+    let size = marrow.WorldRead.item_text_for(s.id, meta, marrow.ITEM_TEXT_DISPLAY_NAME, 0, mut bytes)
+    if size > 0 && size.to_u64() <= bytes.len() {
+        let name = std.text.from_utf8_lossy(bytes[0..size.to_u64()])
+        for cp in name.chars() {
+            if cp < 32 || cp == 127 || cp == 167 { return "Ingredient" }
+        }
+        return name
+    }
+    "Ingredient"
+}
+
+pub fn short_name(s: Stack, name: str) -> str {
+    if s.id == key("minecraft:potion") { return "Potion" }
+    if s.id == key("minecraft:splash_potion") { return "Splash Potion" }
+    if s.id == key("minecraft:lingering_potion") { return "Lingering Potion" }
+    name.clone()
+}

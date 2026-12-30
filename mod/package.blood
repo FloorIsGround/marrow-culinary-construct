@@ -1,0 +1,14 @@
+Package {
+    name: "culinaryconstruct"
+    caps: []
+    unloaded: ["marrow.blood"]
+    deps: [
+        Dep { name: "marrow", caps: [] },
+        Dep { name: "content", caps: [] },
+        Dep { name: "component", caps: [] },
+        Dep { name: "nbt", caps: [] },
+        Dep { name: "prim", caps: [] },
+        Dep { name: "save", caps: [] },
+        Dep { name: "wire", caps: [] },
+    ]
+}

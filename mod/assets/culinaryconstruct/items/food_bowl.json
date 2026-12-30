@@ -1,0 +1,9 @@
+{
+  "model": {
+    "type": "marrow:layered_item",
+    "default_layers": [
+      { "sprite": "minecraft:item/bowl" },
+      { "sprite": "culinaryconstruct:item/food_bowl/layer0", "tint": "#ffdd771a" }
+    ]
+  }
+}

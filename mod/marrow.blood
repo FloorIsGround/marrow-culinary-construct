@@ -1,0 +1,20 @@
+Mod {
+    id: "culinary-construct"
+    name: "Culinary Construct (Unofficial)"
+    version: "0.1.0"
+    description: "Layer your own sandwiches and mix bowls of food or stew at the Culinary Station. An independent Marrow port of Culinary Construct by Illusive Soulworks."
+    license: "LGPL-3.0-or-later"
+    repo: "https://github.com/FloorIsGround/marrow-culinary-construct"
+    authors: ["FloorIsGround and contributors"]
+    contributors: [
+        Credit { name: "TheIllusiveC4 / Illusive Soulworks", role: "Original mod and artwork", homepage: "https://github.com/illusivesoulworks/culinaryconstruct" },
+    ]
+    sdk: "^0.3.26"
+    mc: ["26.4.1"]
+    side: .Both
+    namespaces: ["culinaryconstruct"]
+    caps: [.WorldRead, .WorldWrite, .Machine, .Save, .Net, .Hud, .Input, .Assets]
+    hooks: [.Init, .ItemTooltip]
+    include_c_tags: true
+    deps: []
+}
