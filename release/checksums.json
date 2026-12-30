@@ -1,0 +1,27 @@
+{
+  "layers": [
+    {
+      "kind": "code",
+      "file": "culinary-construct-0.1.0.marrow",
+      "blake3": "133a04a09302fcc6cd05c5e3f9f8f2abee1a54e802f898a135e5a8d4a715fd8a",
+      "size": 52808,
+      "entries": 26,
+      "sha256": "0de3520e3a836ba1a71b5cf70985082b27084ec068a4f3f8b4dbccf7c41dfdde"
+    },
+    {
+      "kind": "assets",
+      "file": "culinary-construct-assets-b722b727.zip",
+      "blake3": "b722b72746451145670dbbbfd0ad0a144f386360d4ec877a34570d7d5a819e87",
+      "size": 14078,
+      "entries": 32,
+      "sha256": "bc364c4b94c8fcb25a0aacffba6b748d7fab3185b27343694cf42b7e07deb49c"
+    }
+  ],
+  "gameplay_sha256": {
+    "specials": "863d96913d0bc1eefcfd53b711a2b3804f0621a0b0c9af2d239959795a9d7043",
+    "cook": "df93bd4a54769684560f6c5d54b9aa10a83fdc8834d2bc872425b6f36baed23f",
+    "club-ingredients": "08869c2bfeada5f1d7b2af7f83909a2ff2c3f40eeda860b6363d442972214170",
+    "chowder": "88afc6928131d073dab1634d95ec1faf3aa4245eaf38cded921d15d80a4f28bb",
+    "counter": "7c9fea524e1583d016cc493d4694151348568267c7a85afe12b35658ab92e096"
+  }
+}

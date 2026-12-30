@@ -3,28 +3,28 @@
 Make a sandwich from whatever is in your pack, or put a potion in tonight’s stew. This is an unofficial Blood port of [TheIllusiveC4’s Culinary Construct 5.2.1](https://www.curseforge.com/minecraft/mc-mods/culinary-construct/files/4814120) for **Minecraft 26.4.1** and **Marrow 0.3.26**.
 
 <!-- release-gallery -->
-![Five sandwiches with one to five fillings above five bowls and stews in a kitchen.](docs/media/specials.png)
+![From one filling to five, with bowls and stews on the shelf below.](docs/media/specials.png)
 
-[Build and install](#build-and-install) · [Game tests](docs/verification.md) · [Credits](docs/provenance.md)
+[Download 0.1.0](https://github.com/FloorIsGround/marrow-culinary-construct/releases/tag/v0.1.0) · Install on both client and server · [Release checks](release/README.md)
 
 <details>
 <summary>More gameplay screenshots</summary>
 
-![A player at a kitchen island with a Culinary Station and a cake.](docs/media/cook.png)
+![A player stands at the Culinary Station in a kitchen.](docs/media/cook.png)
 
-A Culinary Station fits beside the barrel at the end of the counter.
+A player stands at the Culinary Station in a kitchen.
 
-![The Market Club uses steak, two baked potatoes, a carrot and a beetroot.](docs/media/club-ingredients.png)
+![The Market Club makes three sandwiches. Hold Shift to see the five fillings.](docs/media/club-ingredients.png)
 
-Hold Shift over the result to check the ingredients. This recipe makes three sandwiches.
+The Market Club makes three sandwiches. Hold Shift to see the five fillings.
 
-![A potion, cooked cod, baked potato, beetroot and carrot make Harbour Chowder.](docs/media/chowder.png)
+![A potion of swiftness, cooked cod, baked potato, beetroot and carrot make Harbour Chowder.](docs/media/chowder.png)
 
-A potion turns a bowl of food into a stew. The nine earlier meals are in the inventory below.
+A potion of swiftness, cooked cod, baked potato, beetroot and carrot make Harbour Chowder.
 
-![The cleaver, utensils and cutting board on the Culinary Station.](docs/media/counter.png)
+![The Culinary Station has a cutting board on top and utensils hanging on its sides.](docs/media/counter.png)
 
-A wooden top, cleaver and hanging utensils mark the station.
+The Culinary Station has a cutting board on top and utensils hanging on its sides.
 
 </details>
 
