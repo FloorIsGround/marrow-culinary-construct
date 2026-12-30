@@ -921,7 +921,112 @@ def tableware():
     return [c]
 
 
+def picnic():
+    """Pass named meals through a real chest, a server restart and a second player's inventory."""
+    a, b = Peer("Cook"), Peer("Diner")
+    china = 'bowl[custom_name="Green china",custom_data={owner:3}]'
+    soup = f'{BOWL}[count=1,custom_name="Orchard stew"]'
+    club = f'{SANDWICH}[count=2,custom_name="For the road"]'
+
+    def meet(label):
+        for c in (a, b):
+            c.barrier(label)
+
+    def chest(c):
+        c.hand(6)
+        c.interact()
+        c.ready("client.menu.title_key", "container.chest")
+        c.wait()
+
+    def move(c, source, target):
+        for slot in (source, target):
+            c.step("click_menu_slot", slot=slot)
+            c.wait(500)
+
+    meet("joined")
+    setup(a)
+    meet("daylight")
+    b.position(x=14.5)
+    for i, item in enumerate(
+        [china, 'potion[potion_contents={potion:"minecraft:swiftness"}]', "apple", "bread", "cooked_beef"]
+    ):
+        a.item(i, item)
+    a.open()
+    for i in range(3):
+        a.bar(i)
+    a.name_meal("Orchard stew")
+    a.output(shift=True)
+    a.close()
+    a.open()
+    a.bar(3)
+    a.bar(4)
+    a.name_meal("For the road")
+    a.output(shift=True)
+    a.close()
+    a.verify("cooked", f"if items entity Cook hotbar.8 {soup} if items entity Cook hotbar.7 {club}")
+    a.cmd("setblock 8 220 8 chest")
+    a.wait()
+    chest(a)
+    move(a, 62, 0)
+    move(a, 61, 1)
+    a.close()
+    contents = f"if items block 8 220 8 container.0 {soup} if items block 8 220 8 container.1 {club}"
+    a.verify("packed", contents)
+    a.count("no_meals_at_home", BOWL, 0)
+    a.count("no_lunch_at_home", SANDWICH, 0)
+    a.position(x=12.5)
+    meet("packed")
+    b.position()
+    for c in (a, b):
+        c.step("disconnect", timeout_ms=120000)
+    meet("offline")
+    a.step("restart_server", mode="clean", flush=True, timeout_ms=180000)
+    meet("saved")
+    for c in (a, b):
+        c.step("reconnect", timeout_ms=180000)
+        c.ready("client.player.pos.1", 220)
+    meet("back")
+    # The disposable server resets its default difficulty on restart.
+    b.cmd("difficulty normal")
+    b.cmd("gamemode survival @a")
+    b.verify(
+        "survival", "if entity @a[name=Diner,gamemode=survival] if entity @a[name=Cook,gamemode=survival]"
+    )
+    b.verify("still_packed", contents)
+    b.count("kept_the_bottle", "glass_bottle", 1, "Cook")
+    chest(b)
+    b.ready("client.menu.slots.0.item", BOWL)
+    b.ready("client.menu.slots.1.count", 2)
+    b.step("mouse_move", x=248, y=121, space="gui")
+    b.key("left_shift", "down")
+    b.shot("packed-meals")
+    b.key("left_shift", "up")
+    move(b, 0, 62)
+    move(b, 1, 61)
+    b.close()
+    b.verify(
+        "collected",
+        f"if items entity Diner hotbar.8 {soup} if items entity Diner hotbar.7 {club} "
+        "unless items block 8 220 8 container.* *",
+    )
+    hungry(b, 8)
+    consume(b)
+    b.verify("carried_effect", 'if data entity Diner active_effects[{id:"minecraft:speed"}]')
+    b.count("china", china, 1, "Diner")
+    b.count("no_more_stew", BOWL, 0)
+    b.hand(7)
+    consume(b)
+    b.count("saved_for_later", SANDWICH, 1)
+    b.count("one_return", "bowl", 1)
+    b.verify("intact", f'if items entity Diner hotbar.7 {SANDWICH}[count=1,custom_name="For the road"]')
+    for c in (a, b):
+        c.healthy()
+    meet("complete")
+    return [a, b]
+
+
 SUITES = {
+    "picnic": picnic,
     "tableware": tableware,
     "overflow": overflow,
     "batch": batch,

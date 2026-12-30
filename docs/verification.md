@@ -46,12 +46,13 @@ The Fleet commands require a configured `marrow-fleet` with runtime `0.3.26` and
 module=build/review/unpacked
 python3 tests/server.py --hosts "$HOSTS" --mod "$module" --output build/server
 python3 tests/server.py --dimensions --hosts "$HOSTS" --mod "$module" --output build/dimensions
+python3 tests/server.py --bank --hosts "$HOSTS" --mod "$module" --output build/bank
 python3 tests/tastings.py --hosts "$HOSTS" --mod "$module" --output build/tastings
 for suite in station survival hands
 do
   python3 tests/client.py "$suite" --scale 3 --hosts "$HOSTS" --mod "$module" --output "build/client-$suite" || exit 1
 done
-for suite in supper race restart hands batch capacity overflow gestures automation components effects tableware death settings
+for suite in supper race picnic restart hands batch capacity overflow gestures automation components effects tableware death settings
 do
   python3 tests/multiplayer.py "$suite" --hosts "$HOSTS" --mod "$module" --output "build/mp-$suite" || exit 1
 done
@@ -63,9 +64,11 @@ The integrated tests use mouse and keyboard actions with strict input and log ch
 | --- | --- |
 | [Server](../tests/server.py) | Top, side and lower hoppers, rejected items, no output extraction, named items and potion components after restart, exact drops after removal |
 | Server `--dimensions` | Put stations at the same coordinates in the Overworld and Nether. Try moving them with pistons, unload both chunks, reconnect hoppers, restart and count each named stack separately. |
+| Server `--bank` | Feed 64 adjacent stations at once. After restart, check all 576 inputs in the lower hoppers and all 128 rejected dirt blocks in the upper hoppers. |
 | [Tastings](../tests/tastings.py) | 182 measured recipes against the live registry, including 147 outputs, 19 incomplete or invalid combinations and 16 rejected inputs |
 | [Client](../tests/client.py) | Placement, invalid preview, naming, right-click, Shift-click, drag splitting, survival mining, held items and the empty station after reopening |
 | [Multiplayer](../tests/multiplayer.py) `supper` and `race` | Craft the station in a real crafting table, mix and eat stew, check nutrition and returns, then let two clients race for one batch with different labels |
+| `picnic` | One player stores named meals in a chest. Restart the server and have a second player retrieve and eat them. Verify the potion effect, decorated bowl and remaining sandwich. |
 | `restart`, `death`, `capacity` and `overflow` | Disconnect with an occupied cursor, restart the server, recover the meal, verify death drops and refuse unpayable recipes. With a full inventory, count the exact partial merge and dropped balance on close. |
 | `hands` and `batch` | Open while holding buckets, blocks or projectiles, verify normal pouring after close, make 192 sandwiches and check the 35-unit label limit and changing recipes |
 | `gestures` and `automation` | Drop, swap, split, move and gather stacks, observe hopper edits while the station is open |
@@ -75,6 +78,8 @@ The integrated tests use mouse and keyboard actions with strict input and log ch
 Tastings compiles a separate instrumented copy and checks the food components on actual result stacks. It uses the [fixture](../tests/recipes.csv) and a [test-only probe](../tests/tasting.blood). This probe is absent from both release layers. In the fixture an empty field is an unused slot, `+` selects potion contents and saturation is in points per serving. The tolerance for saturation is 0.0005 points.
 
 ### Repeat a reference observation
+
+The comparison used in-game commands to preload the five filling slots in a fixed order, then added the base through the station menu. After recording the preview and tooltip, the tester checked the inventory with `/data get block <x> <y> <z> Items`. Separate Shift-click trials tested which items the actual slots accept. The 16 rejected rows describe filling admission. A second bowl, for example, can join the base stack but cannot be a filling. Forcing normally rejected items into a station with commands can produce a different result.
 
 Use a separate private Forge 1.20.1 instance with the [original release](provenance.md), default settings and an empty station. Try a row from the fixture by placing the base and one item per specified slot. Check admission, preview quantity and the quality shown with Shift. For a zero-yield row with `reject`, the specified rejected item should stay out of the station. A partial combination left behind may still have its own output. For an accepted recipe, take a full serving and record the remaining items, returned containers and results. If measuring food by eating, start hungry with no saturation and disable natural regeneration. The hunger and saturation bars are capped, so a large meal may require a tooltip or an in-game item data query. Never mix these worlds or saves with the Marrow test instance.
 

@@ -79,12 +79,65 @@ def dimensions(send, verify, restart):
         issue(world, "forceload remove 803 -517")
 
 
+def bank(send, verify, restart):
+    """Keep 64 adjacent stations independent, including while each has a full hopper chain."""
+
+    def settle(y):
+        # After synchronous chunk generation, a backlogged server can
+        # process a burst of console commands in a single tick. Check
+        # that all nine transfers actually had time to run.
+        send("execute store result score start cycle run time query gametime")
+        for i in range(8):
+            send(f"data get block {i} {y} {i} Items")
+        send("execute store result score elapsed cycle run time query gametime")
+        send("scoreboard players operation elapsed cycle -= start cycle")
+        verify("transfer_ticks", "if score elapsed cycle matches 80..")
+
+    send("forceload add 3 3")
+    send("scoreboard objectives add cycle dummy")
+    send("fill 0 218 0 7 218 7 smooth_stone")
+    send(f"fill 0 220 0 7 220 7 {STATION}")
+    send(
+        'fill 0 221 0 7 221 7 hopper[facing=down]{Items:[{Slot:0b,id:"minecraft:bread",count:5},'
+        '{Slot:1b,id:"minecraft:cooked_beef",count:3},{Slot:2b,id:"minecraft:apple",count:1},'
+        '{Slot:3b,id:"minecraft:dirt",count:2}]}'
+    )
+    settle(221)
+    for z in range(8):
+        row = " ".join(
+            f"if items block {x} 221 {z} container.3 dirt[count=2] "
+            f"unless items block {x} 221 {z} container.* bread "
+            f"unless items block {x} 221 {z} container.* cooked_beef "
+            f"unless items block {x} 221 {z} container.* apple"
+            for x in range(8)
+        )
+        verify(f"row{z}", row)
+    send("save-all flush")
+    restart()
+    send("forceload query 3 3")
+    send("fill 0 219 0 7 219 7 hopper[facing=down]")
+    settle(219)
+    for z in range(8):
+        row = " ".join(
+            f"if block {x} 220 {z} {STATION} if items block {x} 221 {z} container.3 dirt[count=2] "
+            f"if items block {x} 219 {z} container.0 bread[count=5] "
+            f"if items block {x} 219 {z} container.1 cooked_beef[count=3] "
+            f"if items block {x} 219 {z} container.2 apple[count=1] "
+            f"unless items block {x} 219 {z} container.3 * unless items block {x} 219 {z} container.4 *"
+            for x in range(8)
+        )
+        verify(f"row{z}", row)
+    verify("drops", "unless entity @e[type=item,x=3,y=220,z=3,distance=..18]")
+
+
 def run():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--hosts", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mod", type=Path, default=ROOT / "mod")
-    parser.add_argument("--dimensions", action="store_true", help="use the cross-dimension unload test")
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--bank", action="store_true", help="exercise 64 adjacent stations and 128 hoppers")
+    suite.add_argument("--dimensions", action="store_true", help="use the cross-dimension unload test")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     cmd = [
@@ -108,7 +161,7 @@ def run():
         "--stop-timeout",
         "100",
         "--cmd-delay",
-        "1.05",
+        "1.85" if args.bank else "1.05",
         "--post-cmd-wait",
         "2",
         "--restart",
@@ -135,8 +188,9 @@ def run():
         nonlocal stage
         stage = "restart"
 
-    if args.dimensions:
-        dimensions(send, verify, restart)
+    if args.dimensions or args.bank:
+        run_test = dimensions if args.dimensions else bank
+        run_test(send, verify, restart)
         raise SystemExit(subprocess.call(cmd))
 
     def put(x, y, slot, stack):
