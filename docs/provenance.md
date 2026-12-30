@@ -24,7 +24,7 @@ The gallery shows this port running in Minecraft. The pictures are original game
 
 ## Modify and redistribute
 
-The license is [LGPL-3.0-or-later](../LICENSE). Keep the [notice of changes](../NOTICE), original attribution and full license texts with distributions. The [editable source](../mod) includes the Blood files, models, item and block data, and original pixel art. You can edit a texture directly, change a recipe, or replace the station logic and [build the modified version](verification.md). Use matching builds on both sides of a multiplayer game.
+This port uses a split license ([`MIT AND LGPL-3.0-or-later`](../LICENSE)): the original clean-room Blood code, models, recipes, tags, and language entries are licensed under the [MIT License](../LICENSE-MIT), while the 21 unchanged upstream textures remain under `LGPL-3.0-or-later` ([LICENSE-UPSTREAM](../LICENSE-UPSTREAM), [COPYING](../COPYING), [COPYING.LESSER.txt](../COPYING.LESSER.txt)). Keep the [notice of changes](../NOTICE), original attribution, and full license texts with distributions. The [editable source](../mod) includes the Blood files, models, item and block data, and original pixel art. You can edit a texture directly, change a recipe, or replace the station logic and [build the modified version](verification.md). Use matching builds on both sides of a multiplayer game.
 
 To compare the included artwork and notices with the recorded bytes, run this from the checkout root.
 
