@@ -14,7 +14,8 @@ SANDWICH = "culinaryconstruct:sandwich"
 BOWL = "culinaryconstruct:food_bowl"
 FAIL = (
     r"re:TRAP_|QUARANTINED|FATAL|/ERROR\]: (?!Failed to fetch (?:user properties|Realms feature flags))"
-    r"|Missing (?:texture|model)|Unable to load model|Unknown (?:block|item)|CMD_EXEC_FAIL"
+    r"|Unresolved texture references|Missing (?:texture|model)|Unable to load model|"
+    r"Unknown (?:block|item)|CMD_EXEC_FAIL"
     r"|Failed to parse (?!into SignedJWT)|Couldn.t (?:load|parse)|Can.t load tag|Incorrect argument"
     r"|Unknown or incomplete command"
 )
@@ -65,6 +66,7 @@ class Scenario:
                     "patterns": [
                         "TRAP_",
                         "CMD_EXEC_FAIL",
+                        "Unresolved texture references",
                         "Missing texture",
                         "Unable to load model",
                         "Unknown item",

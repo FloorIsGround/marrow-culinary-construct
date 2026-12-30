@@ -1,6 +1,7 @@
 {
   "model": {
     "type": "marrow:layered_item",
+    "base": "minecraft:item/bread",
     "default_layers": [
       { "sprite": "culinaryconstruct:item/sandwich/bread0" },
       { "sprite": "culinaryconstruct:item/sandwich/layer2", "tint": "#ffaf2623" }
