@@ -51,7 +51,7 @@ for suite in station survival hands
 do
   python3 tests/client.py "$suite" --scale 3 --hosts "$HOSTS" --mod "$module" --output "build/client-$suite" || exit 1
 done
-for suite in supper race restart hands batch capacity gestures automation components effects death settings
+for suite in supper race restart hands batch capacity overflow gestures automation components effects tableware death settings
 do
   python3 tests/multiplayer.py "$suite" --hosts "$HOSTS" --mod "$module" --output "build/mp-$suite" || exit 1
 done
@@ -66,9 +66,10 @@ The integrated tests use mouse and keyboard actions with strict input and log ch
 | [Tastings](../tests/tastings.py) | 182 measured recipes against the live registry, including 147 outputs, 19 incomplete or invalid combinations and 16 rejected inputs |
 | [Client](../tests/client.py) | Placement, invalid preview, naming, right-click, Shift-click, drag splitting, survival mining, held items and the empty station after reopening |
 | [Multiplayer](../tests/multiplayer.py) `supper` and `race` | Craft the station in a real crafting table, mix and eat stew, check nutrition and returns, then let two clients race for one batch with different labels |
-| `restart`, `death` and `capacity` | Disconnect with an occupied cursor, restart the server, recover the meal, verify death drops and refuse unpayable recipes |
+| `restart`, `death`, `capacity` and `overflow` | Disconnect with an occupied cursor, restart the server, recover the meal, verify death drops and refuse unpayable recipes. With a full inventory, count the exact partial merge and dropped balance on close. |
 | `hands` and `batch` | Open while holding buckets, blocks or projectiles, verify normal pouring after close, make 192 sandwiches and check the 35-unit label limit and changing recipes |
 | `gestures` and `automation` | Drop, swap, split, move and gather stacks, observe hopper edits while the station is open |
+| `tableware` | Combine four soups with honey, make two different meals, and count every bowl and glass bottle before and after eating. Verify honey leaves poison intact. |
 | `components`, `effects` and `settings` | Custom foods, decorated bowls, unsafe inputs, milk and potion order, harmful effects, configuration sync, blocked foods and tags |
 
 Tastings compiles a separate instrumented copy and checks the food components on actual result stacks. It uses the [fixture](../tests/recipes.csv) and a [test-only probe](../tests/tasting.blood). This probe is absent from both release layers. In the fixture an empty field is an unused slot, `+` selects potion contents and saturation is in points per serving. The tolerance for saturation is 0.0005 points.

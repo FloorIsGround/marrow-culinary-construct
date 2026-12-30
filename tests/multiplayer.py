@@ -824,7 +824,106 @@ def batch():
     return [c]
 
 
+def overflow():
+    """Follow a partial merge and a full-stack cursor drop all the way back into inventory."""
+    c = Peer("Cook")
+    setup(c)
+    c.item(0, "apple 17")
+    c.item(1, "apple 61")
+    c.open()
+    c.bar(0)
+    c.cmd("give Cook stone 2240")
+    c.wait()
+    c.count("occupied", "stone", 2240)
+    c.pointer(52, 52, "left")
+    c.close()
+    c.count("merged_only", "apple", 64)
+    c.verify(
+        "unmerged_only",
+        'if entity @e[type=item,nbt={Item:{id:"minecraft:apple",count:14}}] '
+        "if items entity Cook hotbar.1 apple[count=64]",
+    )
+    c.item(0, "air")
+    c.cmd("tp Cook @e[type=item,sort=nearest,limit=1]")
+    c.wait(1600)
+    c.count("all_apples", "apple", 78)
+    c.verify("picked_up", "unless entity @e[type=item,x=8,y=220,z=8,distance=..16]")
+    c.position()
+    c.cmd("clear Cook")
+    c.item(0, "bread")
+    c.item(1, "cooked_beef")
+    c.open()
+    c.bar(0)
+    c.bar(1)
+    c.cmd("give Cook stone 2304")
+    c.wait()
+    c.count("full", "stone", 2304)
+    c.name_meal("Takeaway")
+    c.output()
+    c.close()
+    c.verify(
+        "whole_batch",
+        'if entity @e[type=item,nbt={Item:{id:"culinaryconstruct:sandwich",count:2}}] '
+        f"unless items entity Cook hotbar.* {SANDWICH} unless items entity Cook inventory.* {SANDWICH}",
+    )
+    c.item(2, "air")
+    c.cmd("tp Cook @e[type=item,sort=nearest,limit=1]")
+    c.wait(1600)
+    c.verify("label", f'if items entity Cook hotbar.2 {SANDWICH}[count=2,custom_name="Takeaway"]')
+    c.count("two_paid", SANDWICH, 2)
+    c.cmd("setblock 8 220 8 air")
+    c.wait()
+    c.verify("no_extras", "unless entity @e[type=item,x=8,y=220,z=8,distance=..16]")
+    c.count("stone_left", "stone", 2240)
+    c.healthy()
+    return [c]
+
+
+def tableware():
+    """Charge every filling, return every container, then recover both base bowls by eating."""
+    c = Peer("Cook")
+    setup(c)
+    ingredients = ["honey_bottle 2", "mushroom_stew", "rabbit_stew", "beetroot_soup", "suspicious_stew"]
+    for i, item in enumerate(["bowl 2", *ingredients]):
+        c.item(i, item)
+    c.open()
+    for i in range(6):
+        c.bar(i)
+    c.output(shift=True)
+    c.close()
+    c.count("bowls_at_craft", "bowl", 4)
+    c.count("bottles_at_craft", "glass_bottle", 2)
+    c.count("two_meals", BOWL, 2)
+    c.verify(
+        "two_recipes",
+        'if data entity Cook Inventory[{Slot:8b}].components."minecraft:food"{nutrition:28} '
+        'if data entity Cook Inventory[{Slot:7b}].components."minecraft:food"{nutrition:6}',
+    )
+    for item in ingredients:
+        kind = item.split()[0]
+        c.count(f"charged_{kind}", kind, 0)
+    hungry(c, 7)
+    c.cmd("effect give Cook minecraft:poison 45 0 true")
+    consume(c)
+    c.verify("honey_no_cure", 'if data entity Cook active_effects[{id:"minecraft:poison"}]')
+    c.cmd("effect clear Cook")
+    c.count("fifth_bowl", "bowl", 5)
+    c.count("one_left", BOWL, 1)
+    hungry(c, 8)
+    consume(c)
+    c.count("last_bowl", "bowl", 6)
+    c.count("no_food", BOWL, 0)
+    c.count("still_two", "glass_bottle", 2)
+    c.cmd("setblock 8 220 8 air")
+    c.wait()
+    c.verify("nothing_inside", "unless entity @e[type=item,x=8,y=220,z=8,distance=..16]")
+    c.healthy()
+    return [c]
+
+
 SUITES = {
+    "tableware": tableware,
+    "overflow": overflow,
     "batch": batch,
     "hands": hands,
     "settings": settings,

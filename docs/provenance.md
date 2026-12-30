@@ -18,7 +18,7 @@ The last paragraph of the original notice describes SpectreLib in the Forge dist
 
 ## What changed
 
-On 30 December 2026, FloorIsGround and contributors implemented the station, meals and controls in Blood for Minecraft 26.4.1 and Marrow 0.3.26. This includes new content definitions, models, recipe, tags, language entries, persistence, networking, rendering and tests. The behavior specification came from public descriptions, images and observation of the released game in isolation. The implementation was written independently without consulting the original implementation source or decompiling the mod. [Behavior notes](behavior.md) explain differences, including two deliberate changes to prevent unpaid output or lost servings.
+On 30 December 2026, FloorIsGround and contributors implemented the station, meals and controls in Blood for Minecraft 26.4.1 and Marrow 0.3.26. This includes new content definitions, models, recipe, tags, language entries, persistence, networking, rendering and tests. The behavior specification came from public descriptions, images and observation of the released game in isolation. The implementation was written independently without consulting the original implementation source or decompiling the mod. [Behavior notes](behavior.md) explain differences, including adjustments to prevent unpaid output, lost servings and missing bowls.
 
 The gallery shows this port running in Minecraft. The pictures are original gameplay captures. They are separate from the runtime assets.
 
