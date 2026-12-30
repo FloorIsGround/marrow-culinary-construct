@@ -21,6 +21,22 @@ DEFINITIONS = {
     "item": [STATION, "culinaryconstruct:food_bowl", "culinaryconstruct:sandwich"],
 }
 CAPS = {"WorldRead", "WorldWrite", "Net", "Input", "Hud", "Machine", "Save", "Assets"}
+HOOKS = {
+    "Init",
+    "WorldLoad",
+    "BlockPlace",
+    "BlockBreakCommitted",
+    "ChunkLoad",
+    "ChunkUnload",
+    "PortIo",
+    "BlockInteract",
+    "ItemAction",
+    "PlayerLeave",
+    "NetC2s",
+    "NetS2c",
+    "Hud2d",
+    "ItemTooltip",
+}
 
 
 def require(condition, why):
@@ -198,6 +214,12 @@ def main():
         and records(compiled["content"]) == DEFINITIONS
         and compiled["mrcp2"] == 1,
         "Unexpected replayed definitions or recipes",
+    )
+    module = compiled["mods"][0]
+    require(
+        set(re.findall(r"\.(\w+)", module["hooks"])) == HOOKS
+        and set(re.findall(r"\.(\w+)", module["caps"])) == CAPS,
+        "Fused event registrations or permissions differ from the reviewed set",
     )
     checks = run(
         "fuzz",

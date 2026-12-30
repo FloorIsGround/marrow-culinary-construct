@@ -19,6 +19,7 @@ def run():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mod", type=Path, default=ROOT / "mod")
     args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
     cmd = [
         "marrow-fleet",
         "run",

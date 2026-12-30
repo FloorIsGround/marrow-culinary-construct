@@ -28,7 +28,9 @@ def strict_errors(render):
 
 
 class Scenario:
-    def __init__(self, name, scale):
+    def __init__(self, name, scale, width=1280, height=720):
+        self.width = width
+        self.height = height
         self.steps = []
         self.scale = scale
         self.spec = {
@@ -106,8 +108,8 @@ class Scenario:
         self.wait(8)
 
     def coordinates(self, x, y):
-        left = ((1280 + self.scale - 1) // self.scale - 176) // 2
-        top = ((720 + self.scale - 1) // self.scale - 161) // 2
+        left = ((self.width + self.scale - 1) // self.scale - 176) // 2
+        top = ((self.height + self.scale - 1) // self.scale - 161) // 2
         return [x + left, y + top]
 
     def drag(self, button, centers):
@@ -194,9 +196,41 @@ def station(s):
     s.pointer(173, 80)
     s.shot("empty")
     s.close()
+    s.check("if items entity @p hotbar.8 water_bucket if block 0 -60 -1 air", 5)
     s.cmd("setblock 0 -60 0 air destroy")
     s.wait()
     s.block([0, -60, 0], "minecraft:air")
+
+
+def hands(s):
+    """Opening a menu must not also pour a bucket or throw a projectile."""
+    s.cmd("fill -6 -61 -6 6 -61 6 stone")
+    s.cmd("tp @p 0.5 -60 -2.2 0 23")
+    s.cmd("gamemode survival @p")
+    s.cmd(f"setblock 0 -60 0 {STATION}")
+    s.wait()
+    for n, (side, held) in enumerate(
+        (
+            ("hotbar.8", "water_bucket"),
+            ("hotbar.8", "snowball"),
+            ("weapon.offhand", "water_bucket"),
+            ("hotbar.8", "splash_potion"),
+            ("hotbar.8", "lava_bucket"),
+            ("weapon.offhand", "lava_bucket"),
+            ("hotbar.8", "powder_snow_bucket"),
+            ("hotbar.8", "water_bucket"),
+        )
+    ):
+        if n:
+            s.cmd("clear @p")
+        s.cmd(f"item replace entity @p {side} with minecraft:{held}")
+        s.menu()
+        s.close()
+        check = f"if items entity @p {side} minecraft:{held} if block 0 -60 -1 air"
+        s.cmd(f"execute {check} run setblock {n - 4} -60 5 redstone_block")
+        s.wait()
+        s.block([n - 4, -60, 5], "minecraft:redstone_block")
+    s.block([0, -60, 0], STATION)
 
 
 def survival(s):
@@ -255,7 +289,7 @@ def survival(s):
     )
 
 
-SUITES = {"survival": survival, "station": station, "gallery": gallery, "specials": specials}
+SUITES = {"hands": hands, "survival": survival, "station": station, "gallery": gallery, "specials": specials}
 
 
 def main():
@@ -263,14 +297,26 @@ def main():
     parser.add_argument("suite", choices=SUITES)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--hosts")
-    parser.add_argument("--scale", type=int, default=2, choices=(1, 2, 3))
+    parser.add_argument("--scale", type=int, default=2, choices=(1, 2, 3, 4))
+    parser.add_argument(
+        "--size",
+        type=int,
+        nargs=2,
+        default=(1280, 720),
+        metavar=("WIDTH", "HEIGHT"),
+        help="framebuffer size for a local mc-driver scenario",
+    )
     parser.add_argument("--mod", type=Path, default=ROOT / "mod")
     parser.add_argument("--render", default="auto", choices=("auto", "headless", "software"))
     parser.add_argument("--validate-only", action="store_true")
     args = parser.parse_args()
     if not args.validate_only and not args.hosts:
         parser.error("specify --hosts for live tests")
-    s = Scenario(args.suite, args.scale)
+    if not args.validate_only and tuple(args.size) != (1280, 720):
+        parser.error("use --validate-only to generate custom-size mc-driver scenarios")
+    if args.size[0] < args.scale * 320 or args.size[1] < args.scale * 240:
+        parser.error("Minecraft requires a viewport of at least 320 by 240 GUI units")
+    s = Scenario(args.suite, args.scale, *args.size)
     if args.render == "software":
         s.spec["allow_log_patterns"].append("Failed to create backend Vulkan")
     SUITES[args.suite](s)

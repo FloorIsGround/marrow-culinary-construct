@@ -14,10 +14,10 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def pixels(folder, name, scale):
+def pixels(folder, name, scale, size):
     path = folder / (name + ".png")
     image = Image.open(path)
-    check(image.format == "PNG" and image.size == (1280, 720), f"Wrong capture dimensions in {path}")
+    check(image.format == "PNG" and image.size == tuple(size), f"Wrong capture dimensions in {path}")
     check(not image.text, f"Unexpected text metadata in {path}")
     left = ((image.width + scale - 1) // scale - 176) // 2
     top = ((image.height + scale - 1) // scale - 161) // 2
@@ -92,17 +92,24 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("station", "gallery", "specials"))
     parser.add_argument("captures", type=Path, help="the Fleet job directory containing PNGs")
-    parser.add_argument("--scale", type=int, default=3, choices=(1, 2, 3))
+    parser.add_argument("--scale", type=int, default=3, choices=(1, 2, 3, 4))
+    parser.add_argument("--size", type=int, nargs=2, default=(1280, 720), metavar=("WIDTH", "HEIGHT"))
     args = parser.parse_args()
     if args.suite == "station":
         for name in ("empty", "base", "invalid"):
-            panel(pixels(args.captures, name, args.scale), name != "empty", name != "empty")
+            get = pixels(args.captures, name, args.scale, args.size)
+            panel(get, name != "empty", name != "empty")
+            if name == "empty":
+                # A late use packet can make the client show an empty bucket
+                # even if the server kept the item. Check both sides.
+                bucket = (get(x, y) for x in range(152, 168) for y in range(137, 153))
+                check(sum(b > r + 30 and b > g + 10 for r, g, b in bucket) >= 10, "Lost water on reopen")
     elif args.suite == "gallery":
-        get = pixels(args.captures, "club", args.scale)
+        get = pixels(args.captures, "club", args.scale, args.size)
         panel(get, True, False)
         sandwich(get, (152, 44), [0x3C1F12, 0xDC7900, 0xDC7900, 0xF55100, 0xA11F12])
     else:
-        get = pixels(args.captures, "chowder", args.scale)
+        get = pixels(args.captures, "chowder", args.scale, args.size)
         panel(get, True, False)
         layers = [
             ("liquid_base", 0x33EBFF),

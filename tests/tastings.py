@@ -89,13 +89,15 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="fresh directory outside mod/")
     parser.add_argument("--hosts", required=True)
+    parser.add_argument("--mod", type=Path, default=ROOT / "mod", help="source or unpacked source layers")
     args = parser.parse_args()
     root = args.output.resolve()
-    source = ROOT / "mod"
+    source = args.mod.resolve()
+    check((source / "marrow.blood").is_file(), "Expected a module directory")
     check(root != source and source not in root.parents, "Choose a separate output directory")
     root.mkdir(parents=True, exist_ok=False)
     test_mod = root / "tasting"
-    shutil.copytree(source, test_mod, ignore=shutil.ignore_patterns("tests"))
+    shutil.copytree(source, test_mod, ignore=shutil.ignore_patterns("tests", "content.mcnt"))
     world = test_mod / "src/world.blood"
     code = world.read_text()
     check(code.count("pub fn on_block_place()") == 1, "Review the block placement hook")

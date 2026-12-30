@@ -739,7 +739,94 @@ def settings():
     return [c]
 
 
+def hands():
+    """Use the normal right mouse action on the station with both hands occupied in turn."""
+    c = Peer("Cook")
+    setup(c)
+    c.position(pitch=21)
+    c.hand(8)
+    for n, (slot, item) in enumerate(
+        (
+            ("hotbar.8", "water_bucket"),
+            ("hotbar.8", "lava_bucket"),
+            ("weapon.offhand", "water_bucket"),
+            ("weapon.offhand", "stone"),
+            ("hotbar.8", "splash_potion"),
+            ("hotbar.8", "snowball"),
+            ("hotbar.8", "powder_snow_bucket"),
+        )
+    ):
+        if n:
+            c.cmd("clear Cook")
+        c.cmd(f"item replace entity Cook {slot} with {item}")
+        c.wait()
+        c.step("use_item", hold_ticks=2)
+        c.ready("client.marrow_screen_open", True)
+        c.wait()
+        c.verify(f"open{n}", f"if items entity Cook {slot} {item} if block 8 220 7 air")
+        c.close()
+        c.verify(f"closed{n}", f"if items entity Cook {slot} {item} if block 8 220 7 air")
+
+    # With the menu closed, an ordinary use away from the station still works.
+    c.cmd("clear Cook")
+    c.item(8, "water_bucket")
+    c.position(yaw=180, pitch=65)
+    c.step("use_item", hold_ticks=2)
+    c.wait()
+    c.verify("poured", "if items entity Cook hotbar.8 bucket if block 8 220 4 water")
+    c.healthy()
+    return [c]
+
+
+def batch():
+    """Stress the paid result with a full station and five successive recipe changes."""
+    c = Peer("Cook")
+    setup(c)
+    foods = ["bread", "cooked_beef", "apple", "carrot", "baked_potato", "beetroot"]
+    for i, item in enumerate(foods):
+        c.item(i, f"{item} 64")
+    c.open()
+    for i in range(6):
+        c.bar(i)
+    # The edit control must stop before the extra four characters.
+    label = "The Very Best Lunch in the Village!"
+    assert len(label) == 35
+    c.name_meal(label + "Oops")
+    c.pointer(147, 65)
+    c.shot("limit")
+    c.output(shift=True)
+    c.wait(1600)
+    c.close()
+    c.count("three_stacks", f'{SANDWICH}[custom_name="{label}"]', 192)
+    c.count("no_others", SANDWICH, 192)
+    for i, food in enumerate(foods):
+        c.count(f"consumed{i}", food, 0)
+    c.cmd("clear Cook")
+    for i, item in enumerate(foods):
+        c.item(i, f"{item} {i or 6}")
+    c.open()
+    for i in range(6):
+        c.bar(i)
+    c.name_meal("Mixed bags")
+    c.output(shift=True)
+    c.close()
+    # The successive hunger totals are 26, 18, 14, 11 and 6.
+    c.count("five_recipes", f'{SANDWICH}[custom_name="Mixed bags"]', 10)
+    c.count("all", SANDWICH, 10)
+    c.open()
+    c.pointer(16, 52, "left", True)
+    c.output(shift=True)
+    c.close()
+    c.count("leftover", "bread", 1)
+    c.count("still_ten", SANDWICH, 10)
+    c.verify("no_drops", "unless entity @e[type=item,distance=..24,x=8,y=220,z=8]")
+    c.healthy()
+    return [c]
+
+
 SUITES = {
+    "batch": batch,
+    "hands": hands,
     "settings": settings,
     "effects": effects,
     "components": components,
